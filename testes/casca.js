@@ -254,7 +254,9 @@ async function abrir(L, op) {
   if (L) {
     await ctx.route('**/config/login.js', function (r) { r.fulfill({ contentType: 'text/javascript', body: "var ENDERECO_DO_LOGIN = '" + LOGIN + "';" }); });
     // O modo da Operação (config/modo.js): o teste troca a palavra sem mexer no arquivo do repositório.
-    if (op.modoOperacao) await ctx.route('**/config/modo.js', function (r) { r.fulfill({ contentType: 'text/javascript', body: "var MODO_DA_OPERACAO = '" + op.modoOperacao + "'; var CAMINHO_DO_CELULAR_DA_OPERACAO = '/operacao/celular';" }); });
+    /* Sem pedido, os testes rodam no modo antigo (bloco da Operação na casca): é o que eles descrevem. O modo novo do
+       repositório tem o teste dele (T74). */
+    await ctx.route('**/config/modo.js', function (r) { r.fulfill({ contentType: 'text/javascript', body: "var MODO_DA_OPERACAO = '" + (op.modoOperacao || 'appsscript') + "'; var CAMINHO_DO_CELULAR_DA_OPERACAO = '/operacao/celular';" }); });
     await ctx.route(LOGIN + '*', function (r) {
       var corpo = JSON.parse(r.request().postData() || '{}'), resposta = L.atender(corpo);
       // O relato gravado e a resposta perdida no caminho (casca 1.10): o login atende, e o app não recebe nada.
@@ -1434,7 +1436,7 @@ var TESTES = {
      Núcleo, sem a pessoa digitar a senha de novo. O padrão do repositório é o de hoje. */
   T74_o_interruptor_da_operacao: async function () {
     var padrao = fs.readFileSync(path.join(RAIZ, 'config/modo.js'), 'utf8');
-    afirmar(/var MODO_DA_OPERACAO = 'appsscript';/.test(padrao), 'o padrão do repositório tem de ser appsscript (nada muda no celular)');
+    afirmar(/var MODO_DA_OPERACAO = 'servidor';/.test(padrao), 'o padrão do repositório tem de ser servidor (versão da virada)');
     var OP = { modulo: 'OPERACAO', nome: 'Operação', url: 'https://modulo.teste.invalid/operacao/entrar', perfil: 'ENCARREGADO', liberado: true };
     var x = loginComAna({ modulos: [OP] }), a = await abrir(x.L), p = a.page;
     await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');

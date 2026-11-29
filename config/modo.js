@@ -15,7 +15,7 @@
  * bater com o resumo do bloco (blocos/operacao/servidor.sha256) e ele não envia mais; o que estiver na fila fica
  * guardado, mas preso. Padrão: 'appsscript'. Escrito em 27/11/2026 (carta nº 3 do App).
  */
-var MODO_DA_OPERACAO = 'appsscript';
+var MODO_DA_OPERACAO = 'servidor';
 
 /* O caminho do app de celular da Operação no servidor novo (Linha, 29/11/2026). O endereço do login para a OPERACAO aponta para a
    tela web (/operacao/entrar); o app abre este caminho no mesmo servidor, com o token no fragmento (#t=). É só caminho, e a

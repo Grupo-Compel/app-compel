@@ -18,4 +18,9 @@
  * Preenchido em 22/10/2026 com o /exec do projeto "Login do App Compel", que o Dalton implantou e mandou às 07h48
  * (o projeto foi construído pelo Núcleo; carta nº 14 do Núcleo ao App).
  */
-var ENDERECO_DO_LOGIN = 'https://script.google.com/macros/s/AKfycbyHxNB5Rv3QqFdf6KAwnAVIyoKVXUZysxqXeuXxl4x1aiSawhfk1pdYIr5MFe-R5A4/exec';
+var ENDERECO_DO_LOGIN = 'https://sgi.grupocompel.com.br/nucleo/api/app';
+
+/* Trocado em 29/11/2026: o login do App passou do Apps Script para o servidor novo (Núcleo nº 17, aprovado pela Revisão;
+   decisão 49 do Dalton: todo app entra pelo login do Núcleo). O endereço antigo (Apps Script) deixa de valer junto com
+   o modo 'servidor' de config/modo.js: as duas trocas vão na MESMA versão, senão o login novo entregaria um token que
+   a Operação antiga não entende. */
