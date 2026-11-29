@@ -17,6 +17,8 @@
  *   sessaoExpirada → para aquela pessoa, apaga a sessão guardada dela (para a tela pedir outra com sinal) e espera;
  *   recusa: true   → a regra do servidor disse não (perfil, base, documento): fica "recusado", com a frase, e a fila
  *                    não insiste. A tela tem "mandar de novo" para quando a regra mudar;
+ *   permanente: true → igual à recusa: o servidor garante que repetir não adianta (destino ou credencial não configurados,
+ *                    erro 4xx); fica "recusado" com a frase dele. Passageiro (rede, 5xx) não traz a marca e segue na fila;
  *   qualquer outro "não" (servidor ocupado, tempo esgotado, Núcleo fora) → continua guardado e vai na próxima. Até
  *                    23/10/2026 esse "não" do momento também virava "recusado", e o checklist do pico das 7h se perdia
  *                    (revisão independente);
@@ -59,6 +61,9 @@ function segEnviarFotosDe(ctx, registro, sessao) {
       }).then(function (r) {
         if (r && r.sessaoExpirada) return { sessaoExpirada: true };
         if (r && r.recusa) return { recusa: true, erro: 'a foto foi recusada: ' + (r.erro || '') };
+        /* permanente: o servidor diz que a falha não muda na próxima tentativa (destino não configurado, credencial, 4xx).
+           Insistir só gastaria o plano de dados: a foto para, e o registro fica recusado com a frase (carta nº 5 da Segurança). */
+        if (r && r.permanente) return { recusa: true, erro: r.erro || 'a foto não pôde ser enviada' };
         if (!r || !r.ok) return { erro: (r && r.erro) || 'a foto não subiu agora' };
         f.estado = 'enviada'; f.blob = null;   // a foto enviada sai do celular: o servidor guardou, e o espaço é da equipe
         return SEG_BANCO.gravar('fotos', f).then(proxima);
@@ -129,7 +134,7 @@ cascaBlocoEnvia('seguranca', {
             return ctx.postar(corpo).then(function (resp) {
               if (resp && resp.sessaoExpirada) return sessaoVenceu(mat).then(proximo);
               if (resp && resp.ok) { r.estado = 'enviado'; r.enviadoEm = new Date().toISOString(); r.resposta = segResumoDaResposta(resp); resumo.enviados++; }
-              else if (resp && resp.recusa) { r.estado = 'recusado'; r.ultimoErro = resp.erro || 'recusado pelo servidor'; }
+              else if (resp && (resp.recusa || resp.permanente)) { r.estado = 'recusado'; r.ultimoErro = resp.erro || 'recusado pelo servidor'; }
               else { r.ultimoErro = (resp && resp.erro) || 'o servidor não aceitou agora'; r.tentativas = (r.tentativas || 0) + 1; resumo.erro = r.ultimoErro; }
               return SEG_BANCO.gravar('registros', r).then(proximo);
             });
