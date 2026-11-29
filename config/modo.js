@@ -16,3 +16,8 @@
  * guardado, mas preso. Padrão: 'appsscript'. Escrito em 27/11/2026 (carta nº 3 do App).
  */
 var MODO_DA_OPERACAO = 'appsscript';
+
+/* O caminho do app de celular da Operação no servidor novo (Linha, 29/11/2026). O endereço do login para a OPERACAO aponta para a
+   tela web (/operacao/entrar); o app abre este caminho no mesmo servidor, com o token no fragmento (#t=). É só caminho, e a
+   origem continua vindo do login. */
+var CAMINHO_DO_CELULAR_DA_OPERACAO = '/operacao/celular';

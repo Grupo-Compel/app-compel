@@ -77,8 +77,11 @@ function cascaAbrirComToken(pessoaGuardada, modulo, url, janela) {
     /* O sistema da Operação no servidor novo lê o token no FRAGMENTO (#t=): o fragmento não vai ao servidor nem ao registro do
        nginx (decisão do Dalton nº 38, 29/11/2026). Os sistemas do Apps Script continuam lendo ?t=, e por isso só o módulo
        OPERACAO, e só no modo 'servidor' (config/modo.js), muda de forma. */
-    var noFragmento = modulo === 'OPERACAO' && typeof MODO_DA_OPERACAO === 'string' && MODO_DA_OPERACAO === 'servidor';
-    var destino = noFragmento ? url.split('#')[0] + '#t=' + encodeURIComponent(t.token)
+    var noFragmento = modulo === 'OPERACAO' && typeof MODO_DA_OPERACAO === 'string' && MODO_DA_OPERACAO === 'servidor' && typeof CAMINHO_DO_CELULAR_DA_OPERACAO === 'string';
+    /* O endereço do login para a OPERACAO é o da tela web (/operacao/entrar, sessão por cookie). O app de celular da Operação mora
+       noutro caminho do mesmo servidor, e esse caminho é constante do app (config/modo.js, Linha, 29/11/2026): só o servidor
+       (a origem) vem do login, e nenhum endereço entra no repositório. */
+    var destino = noFragmento ? new URL(url).origin + CAMINHO_DO_CELULAR_DA_OPERACAO + '#t=' + encodeURIComponent(t.token)
       : url + (url.indexOf('?') >= 0 ? '&' : '?') + 't=' + encodeURIComponent(t.token);
     if (janela) janela.location.href = destino; else location.href = destino;
     return { ok: true };
