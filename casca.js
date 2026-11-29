@@ -74,7 +74,12 @@ function cascaAbrirComToken(pessoaGuardada, modulo, url, janela) {
   if (navigator.onLine === false) return Promise.resolve(fechar({ erro: 'Sem sinal: as telas do sistema só abrem com sinal.' }));
   return cascaPedirToken(pessoaGuardada, modulo).then(function (t) {
     if (!t.ok) return fechar(t);
-    var destino = url + (url.indexOf('?') >= 0 ? '&' : '?') + 't=' + encodeURIComponent(t.token);
+    /* O sistema da Operação no servidor novo lê o token no FRAGMENTO (#t=): o fragmento não vai ao servidor nem ao registro do
+       nginx (decisão do Dalton nº 38, 29/11/2026). Os sistemas do Apps Script continuam lendo ?t=, e por isso só o módulo
+       OPERACAO, e só no modo 'servidor' (config/modo.js), muda de forma. */
+    var noFragmento = modulo === 'OPERACAO' && typeof MODO_DA_OPERACAO === 'string' && MODO_DA_OPERACAO === 'servidor';
+    var destino = noFragmento ? url.split('#')[0] + '#t=' + encodeURIComponent(t.token)
+      : url + (url.indexOf('?') >= 0 ? '&' : '?') + 't=' + encodeURIComponent(t.token);
     if (janela) janela.location.href = destino; else location.href = destino;
     return { ok: true };
   });

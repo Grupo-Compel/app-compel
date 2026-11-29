@@ -1448,7 +1448,8 @@ var TESTES = {
     var aguardar = b.ctx.waitForEvent('page');
     await q.click('#modulos .n-modulo[data-i="0"]');
     var janela = await aguardar;
-    await janela.waitForURL(/modulo\.teste\.invalid\/operacao\/celular\?t=tok-/);
+    await janela.waitForURL(/modulo\.teste\.invalid\/operacao\/celular#t=tok-/);
+    afirmar(janela.url().indexOf('?t=') < 0, 'o token da Operação nova vai no fragmento (#t=), que não chega ao registro do servidor: ' + janela.url());
     afirmar(!/blocos/.test(q.url()), 'o app não podia abrir a tela guardada do bloco antigo: ' + q.url());
     await b.ctx.close();
   },
