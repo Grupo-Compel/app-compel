@@ -19,6 +19,8 @@
  *                    não insiste. A tela tem "mandar de novo" para quando a regra mudar;
  *   permanente: true → igual à recusa: o servidor garante que repetir não adianta (destino ou credencial não configurados,
  *                    erro 4xx); fica "recusado" com a frase dele. Passageiro (rede, 5xx) não traz a marca e segue na fila;
+ *   somenteLeitura (ou a frase "só para consulta") → o servidor novo ainda está em modo consulta: o registro CONTINUA guardado, sem virar
+ *                    recusado, e sobe quando o interruptor do servidor voltar a NAO (virada da Segurança, 30/11/2026);
  *   qualquer outro "não" (servidor ocupado, tempo esgotado, Núcleo fora) → continua guardado e vai na próxima. Até
  *                    23/10/2026 esse "não" do momento também virava "recusado", e o checklist do pico das 7h se perdia
  *                    (revisão independente);
@@ -27,6 +29,12 @@
 var SEG_BANCO = cascaBanco('seguranca-bloco', 1, { registros: 'id', fotos: 'id', config: 'chave' });
 var SEG_PACOTE_MINUTOS = 10;
 var SEG_DIAS_GUARDADOS = 35;   // o enviado fica no celular para o "Meus dados" do mês; depois disso sai
+
+/* O servidor novo, enquanto está em modo "só para consulta" (SEG_SITE_SOMENTE_LEITURA=SIM), recusa o que grava com uma frase. Essa recusa
+   é do MOMENTO: o interruptor volta a NAO no minuto da troca (ou volta a SIM, se a troca for desfeita), e o registro do celular é
+   bom. Tratá-la como "recusado" tiraria da fila, de uma vez, tudo o que estava parado no celular. O campo somenteLeitura é o que
+   o servidor passa a mandar; a frase cobre o intervalo até ele mandar (30/11/2026, carta nº 1 da Segurança ao App). */
+function segSoConsulta(resp) { return !!resp && !resp.ok && (resp.somenteLeitura === true || /s[óo] para consulta/i.test(String(resp.erro || ''))); }
 
 function segGuardarRegistro(r) { r.estado = 'guardado'; r.guardadoEm = new Date().toISOString(); return SEG_BANCO.gravar('registros', r); }
 function segGuardarFoto(f) { f.estado = 'guardada'; f.guardadaEm = new Date().toISOString(); return SEG_BANCO.gravar('fotos', f); }
@@ -60,6 +68,7 @@ function segEnviarFotosDe(ctx, registro, sessao) {
         return ctx.postar({ acao: 'foto', sessao: sessao, foto: { id: f.id, idRegistro: f.idRegistro, dia: registro.dia, base64: b64, meta: f.meta || {} } });
       }).then(function (r) {
         if (r && r.sessaoExpirada) return { sessaoExpirada: true };
+        if (segSoConsulta(r)) return { erro: r.erro || 'o servidor está só para consulta agora' };   // espera: não é recusa do registro
         if (r && r.recusa) return { recusa: true, erro: 'a foto foi recusada: ' + (r.erro || '') };
         /* permanente: o servidor diz que a falha não muda na próxima tentativa (destino não configurado, credencial, 4xx).
            Insistir só gastaria o plano de dados: a foto para, e o registro fica recusado com a frase (carta nº 5 da Segurança). */
@@ -134,6 +143,7 @@ cascaBlocoEnvia('seguranca', {
             return ctx.postar(corpo).then(function (resp) {
               if (resp && resp.sessaoExpirada) return sessaoVenceu(mat).then(proximo);
               if (resp && resp.ok) { r.estado = 'enviado'; r.enviadoEm = new Date().toISOString(); r.resposta = segResumoDaResposta(resp); resumo.enviados++; }
+              else if (segSoConsulta(resp)) { r.ultimoErro = resp.erro || 'o servidor está só para consulta agora'; resumo.erro = r.ultimoErro; }   // continua guardado, sem contar como erro do registro
               else if (resp && (resp.recusa || resp.permanente)) { r.estado = 'recusado'; r.ultimoErro = resp.erro || 'recusado pelo servidor'; }
               else { r.ultimoErro = (resp && resp.erro) || 'o servidor não aceitou agora'; r.tentativas = (r.tentativas || 0) + 1; resumo.erro = r.ultimoErro; }
               return SEG_BANCO.gravar('registros', r).then(proximo);

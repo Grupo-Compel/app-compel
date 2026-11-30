@@ -49,6 +49,26 @@ function ctxCom(resposta, chamadas) {
   await b.bloco.enviar(ctxCom({ ok: false, erro: 'Servidor ocupado, tente de novo.' }, ch2));
   afirmar(b.tabelas.registros.r2.estado === 'guardado', 'falha passageira: continua guardado para a próxima');
 
+  // 3. servidor novo em modo só consulta (virada de 30/11/2026): a recusa de "só para consulta" é do MOMENTO (o interruptor do servidor
+  //    volta a NAO), e não do registro. Se virasse "recusado", a fila inteira do celular se perdia na hora da troca.
+  var c = carregar(), ch3 = [], r3 = registroNovo('r3'); r3.estado = 'guardado';
+  await c.banco.gravar('registros', r3);
+  await c.bloco.enviar(ctxCom({ ok: false, recusa: true, somenteLeitura: true, erro: 'Esta tela é só para consulta agora.' }, ch3));
+  afirmar(c.tabelas.registros.r3.estado === 'guardado', 'só consulta (campo somenteLeitura): continua guardado, não vira recusado');
+  var d = carregar(), r4 = registroNovo('r4'); r4.estado = 'guardado';
+  await d.banco.gravar('registros', r4);
+  await d.bloco.enviar(ctxCom({ ok: false, recusa: true, erro: 'O site novo está só para consulta… faça onde você fazia.' }, []));
+  afirmar(d.tabelas.registros.r4.estado === 'guardado', 'só consulta (pela frase, enquanto o servidor não manda o campo): continua guardado');
+  var e = carregar(), r5 = registroNovo('r5'); r5.estado = 'guardado';
+  await e.banco.gravar('registros', r5);
+  var res5 = await e.bloco.enviar(ctxCom({ ok: false, recusa: true, erro: 'Perfil sem direito a este registro.' }, []));
+  afirmar(e.tabelas.registros.r5.estado === 'recusado' && res5.pendentes === 0, 'recusa de regra de verdade continua tirando da fila');
+  // 4. sessão da porta antiga (Apps Script) mandada ao servidor novo: sessaoExpirada, o registro espera e a marca de sessão sai.
+  var f = carregar(), r6 = registroNovo('r6'); r6.estado = 'guardado';
+  await f.banco.gravar('registros', r6); await f.banco.gravar('config', { chave: 'sessao:000001', valor: { valeAte: 1 } });
+  var res6 = await f.bloco.enviar(ctxCom({ ok: false, sessaoExpirada: true }, []));
+  afirmar(f.tabelas.registros.r6.estado === 'guardado' && f.tabelas.config['sessao:000001'].valor === null && res6.pendentes === 1, 'sessão antiga no servidor novo: o registro espera, e a marca de sessão sai para a tela pedir outra');
+
   console.log(falhas ? '\n' + falhas + ' falha(s).' : '\nTodos passaram.');
   process.exit(falhas ? 1 : 0);
 })();
