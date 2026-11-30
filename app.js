@@ -940,7 +940,10 @@ function atalhosDe(p) {
   (p.modulos || []).forEach(function (m) {
     // Módulo travado ou com o endereço com defeito não dá atalho: o formulário abriria e não teria para onde mandar.
     if (m.liberado === false || !enderecoBom(m)) return;
-    var b = telaDoCelular(m);
+    /* Operação no modo servidor: o bloco antigo não abre (telaDoCelular devolve null), mas o botão do Acesso rápido continua, com os
+       atalhos e perfis que o bloco.json declara, e o toque abre o sistema novo (abrirAtalho). Sem isso o encarregado só achava a
+       Operação em Sistemas completos (relato do Dalton, 30/11/2026). */
+    var b = operacaoNoServidor(m) ? cascaBlocoDoModulo(m.modulo) : telaDoCelular(m);
     if (!b || !Array.isArray(b.atalhos)) return;
     // A lista que o bloco mandou para esta pessoa, quando ele mandou (Casca.atalhosDaPessoa); senão, o padrão do bloco.json.
     var dele = porBloco[b.id] && Array.isArray(porBloco[b.id][mat]) ? porBloco[b.id][mat] : null;
@@ -1007,6 +1010,9 @@ function telaInicio() {
    `de` só aceita um bloco, e sem ele o voltar do bloco já traz para o Início. */
 function abrirAtalho(id, atalho) {
   var b = cascaBloco(id);
+  // Operação no modo servidor: o atalho abre o mesmo destino do cartão (o sistema novo, com o token), nunca a tela do bloco antigo.
+  var pe = pessoaAtual(), io = b && b.servidor === 'OPERACAO' ? agIndiceDoModulo('OPERACAO') : -1;
+  if (pe && io >= 0 && operacaoNoServidor(pe.modulos[io])) return abrirModulo(io);
   if (!b || !b.entrada || !Array.isArray(b.atalhos) || !b.atalhos.some(function (a) { return a.id === atalho; })) return;
   /* O `toque` muda a cada toque no cartão e fica igual quando o navegador reabre a página morta (a câmera mata a página no
      Android e o navegador a restaura com o MESMO endereço). O bloco compara com o do rascunho e sabe se é restauração ou

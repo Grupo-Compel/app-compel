@@ -1,6 +1,8 @@
 {
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
+    { "titulo": "App 1.29.8 · 30/11/2026", "itens": [
+      "O botão \"Diário da equipe\" voltou para o Acesso rápido de quem tem esse acesso na Operação: ele abre o sistema novo da Operação, o mesmo do cartão em Sistemas completos." ] },
     { "titulo": "App 1.29.7 · 30/11/2026", "itens": [
       "Preparação para o Financeiro passar para o servidor novo: o cartão de Sistemas completos vai abrir o sistema inteiro, e a tela de prestar conta continua no app. Nada muda na tela agora." ] },
     { "titulo": "App 1.29.6 · 30/11/2026", "itens": [
