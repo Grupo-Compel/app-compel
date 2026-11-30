@@ -54,6 +54,8 @@ function prepararSite() {
   fs.writeFileSync(path.join(raiz, 'blocos', 'operacao', 'servidor.sha256'), crypto.createHash('sha256').update(SERVIDOR_OPERACAO).digest('hex') + '\n');
   // O bloco do Financeiro (T82) também fala com o servidor imitado do exemplo: na cópia, o resumo é o do endereço inventado.
   fs.writeFileSync(path.join(raiz, 'blocos', 'financeiro', 'servidor.sha256'), crypto.createHash('sha256').update(SERVIDOR_EXEMPLO).digest('hex') + '\n');
+  // O bloco da Portaria (T85) também fala com o servidor imitado do exemplo: na cópia, o resumo é o do endereço inventado.
+  fs.writeFileSync(path.join(raiz, 'blocos', 'portaria', 'servidor.sha256'), crypto.createHash('sha256').update(SERVIDOR_EXEMPLO).digest('hex') + '\n');
   // O bloco do Suporte (T63) fala com um servidor imitado: o resumo, na cópia, é o do endereço inventado do teste.
   // Duas linhas: a versão de transição da virada (o servidor de hoje e o novo), como o bloco real terá no dia (casca 1.29.5).
   fs.writeFileSync(path.join(raiz, 'blocos', 'suporte', 'servidor.sha256'), crypto.createHash('sha256').update(SERVIDOR_OUTRO).digest('hex') + '\n' + crypto.createHash('sha256').update(SERVIDOR_SUPORTE_NOVO).digest('hex') + '\n');
@@ -852,6 +854,19 @@ var TESTES = {
     afirmar(await a.page.isVisible('#cpf'), 'a entrada devia pedir o CPF, e não o nome');
     var abertas = a.ctx.pages().length;
     afirmar(abertas === 1, 'a janela aberta no toque devia ser fechada; há ' + abertas);
+    await a.ctx.close();
+  },
+  /* Relato do Dalton (30/11/2026): o app pediu o CPF duas vezes ao entrar, sem dizer por quê. O CPF pedido de novo logo depois da
+     entrada agora diz que foi logo depois de entrar e quem pediu, e a causa fica no registro de erros do celular. */
+  T86_cpf_pedido_logo_depois_de_entrar_diz_por_que_e_registra: async function () {
+    var x = loginComAna(), a = await abrir(x.L);
+    await entrarCpf(a.page, x.cpf, 'senha-da-ana'); await esperarTexto(a.page, 'Olá, Ana');
+    Object.keys(x.L.sessoes).forEach(function (s) { x.L.cortadas[s] = true; });
+    await a.page.click('#modulos .n-modulo[data-i="0"]');
+    await esperarTexto(a.page, 'logo depois de você entrar (abrirModulo)', '#erro');
+    var regs = await a.page.evaluate(function () { return ultimosErros.slice(); });
+    afirmar(regs.some(function (r) { return /pedirCpf em abrirModulo \d+ s depois do contato com o login: Este celular foi desligado/.test(r); }), 'a causa devia ficar no registro de erros: ' + JSON.stringify(regs));
+    afirmar(!regs.some(function (r) { return /\d{11}/.test(r); }), 'o registro não pode ter CPF');
     await a.ctx.close();
   },
   T28_o_termo_pendente_se_aceita_no_app: async function () {
@@ -1835,6 +1850,53 @@ var TESTES = {
       afirmar(!/Use vírgula só uma vez/.test(await p.evaluate(function () { return document.body.innerText; })), '"' + validos[j] + '" é valor claro: sem a frase de recusa');
     }
     await a.ctx.close();
+  },
+  /* Portaria 0.1.0 (Dalton, 30/11/2026): o vigia registra entrada e saída de veículo pelo celular. O registro nasce no aparelho,
+     sobe pela fila com a mesma chave a cada tentativa (é a chave que protege contra gravar duas vezes) e só aparece para quem
+     tem a função de vigia. A rota da Frota é imitada: ainda não existe. */
+  T85_portaria_registro_na_fila_com_a_mesma_chave: async function () {
+    var POR = { modulo: 'PORTARIA', nome: 'Portaria', url: SERVIDOR_EXEMPLO, perfil: 'VIGIA', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [POR] }), a = await abrir(x.L, { servidor: S }), p = a.page, falhou = false;
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sp-1', valeAte: Date.now() + 6 * 36e5, matricula: '99901' };
+      if (c.acao === 'portariaPacote') return { ok: true, versao: 'v1', placas: [{ placa: 'ABC1D23', base: 'DOU' }, { placa: 'XYZ9876', base: 'OUTRA' }] };
+      if (c.acao === 'portariaMovimento') { if (!falhou) { falhou = true; return { ok: false, erro: 'Servidor ocupado.' }; } return { ok: true, recebidoEm: '2026-11-30T12:00:00Z' }; }
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    afirmar(!!(await p.$('#atalhos [data-atalho="movimento"]')), 'o vigia tem a Entrada e saída de veículos no acesso rápido');
+    await p.click('#atalhos [data-atalho="movimento"]'); await p.waitForURL(/\/blocos\/portaria\/index\.html/); await esperarTexto(p, 'Entrada e saída');
+    await p.waitForFunction(function () { return document.querySelectorAll('#placas option').length === 1; }, null, { timeout: 10000 });
+    afirmar((await p.$$eval('#placas option', function (o) { return o.map(function (x) { return x.value; }); })).join() === 'ABC1D23', 'a lista de placas é a da base da pessoa, sem as de outra base');
+    await p.click('[data-tipo="SAIDA"]'); await p.fill('[data-campo="placa"]', 'abc-1d23'); await p.click('[data-acao="registrar"]');
+    await esperarTexto(p, 'guardada');
+    await p.waitForFunction(function () { return /esperando/.test(document.body.innerText); }, null, { timeout: 10000 });
+    var r = await p.evaluate(function () { return Casca.pedirEnvio(); });
+    await p.waitForFunction(function () { return /enviado/.test((document.getElementById('ultimos') || {}).textContent || ''); }, null, { timeout: 15000 });
+    var m = S.pedidos.filter(function (c) { return c.acao === 'portariaMovimento'; });
+    afirmar(m.length === 2, 'o servidor ocupado fez a fila tentar de novo, uma vez a mais: ' + m.length);
+    afirmar(m[0].registro.id === m[1].registro.id && /^por-/.test(m[0].registro.id), 'a chave contra duplicidade é a mesma nas duas tentativas: ' + m.map(function (c) { return c.registro.id; }).join(' / '));
+    var g = m[1];
+    afirmar(g.sessao === 'sp-1' && g.registro.tipo === 'SAIDA' && g.registro.placa === 'ABC1D23' && g.registro.base === 'DOU' && g.registro.daLista === true && !!g.registro.aparelhoEm && !!g.registro.carimbo && g.registro.carimbo.feitoPor.matricula === '99901', 'o registro devia levar sessão, tipo, placa normalizada, base, hora do aparelho e carimbo: ' + JSON.stringify(g.registro));
+    afirmar(g.registro.estado === undefined && g.registro.ultimoErro === undefined, 'o estado da fila fica no celular, não vai ao servidor');
+    // O mesmo carro, o mesmo sentido, minutos depois: pergunta antes de gravar de novo.
+    var antes = S.pedidos.filter(function (c) { return c.acao === 'portariaMovimento'; }).length;
+    await p.click('[data-tipo="SAIDA"]'); await p.fill('[data-campo="placa"]', 'ABC1D23'); await p.click('[data-acao="registrar"]');
+    await esperarTexto(p, 'Registrar de novo?');
+    afirmar(S.pedidos.filter(function (c) { return c.acao === 'portariaMovimento'; }).length === antes, 'a pergunta do carro repetido não pode mandar nada ao servidor');
+    await p.click('[data-acao="cancelarRepetido"]');
+    // Placa fora da lista passa, marcada: o carro de visita não pode ficar sem registro.
+    await p.fill('[data-campo="placa"]', 'QQQ0A00'); await p.click('[data-tipo="ENTRADA"]'); await p.click('[data-acao="registrar"]');
+    await p.waitForFunction(function (n) { return document.querySelectorAll('#ultimos .por-linha').length >= n; }, 2, { timeout: 10000 });
+    await p.waitForFunction(function () { return !/esperando para enviar/.test(document.body.innerText); }, null, { timeout: 15000 });
+    var v = S.pedidos.filter(function (c) { return c.acao === 'portariaMovimento'; }).pop();
+    afirmar(v.registro.placa === 'QQQ0A00' && v.registro.daLista === false && v.registro.tipo === 'ENTRADA', 'placa fora da lista sobe marcada daLista:false: ' + JSON.stringify(v.registro));
+    await a.ctx.close();
+    // Quem não tem a função não vê o botão.
+    var y = loginComAna({ modulos: [Object.assign({}, POR, { perfil: 'ENCARREGADO' })] }), b = await abrir(y.L, { servidor: novoServidor() }), q = b.page;
+    await entrarCpf(q, formatado(y.cpf), 'senha-da-ana'); await esperarTexto(q, 'Olá, Ana');
+    afirmar(!(await q.$('#atalhos [data-atalho="movimento"]')), 'quem não é vigia não vê o atalho da portaria');
+    await b.ctx.close();
   },
   T73_posicao_do_lancamento_no_carimbo: async function () {
     var OP = { modulo: 'OPERACAO', nome: 'Operação', url: SERVIDOR_OPERACAO, perfil: 'ADMIN', liberado: true };
