@@ -121,10 +121,18 @@ function limparRascunho() {
 //  Valores
 // ---------------------------------------------------------------------------
 
-/* "1.234,56", "12,5", "12.50" -> número. Vírgula é o decimal; se há vírgula, o ponto é milhar. Vazio ou lixo -> 0. */
+/* "1.234,56", "12,5", "12.50" -> número. Vírgula é o decimal; se há vírgula, o ponto é milhar. Vazio ou lixo -> 0.
+   Ponto sem vírgula só vale como centavo ("12.50", "12.5"): "1.500" podia ser mil e quinhentos ou um e cinquenta, e em dinheiro
+   o erro passa em silêncio (Revisão App 10). Nesse caso o valor é recusado (0) e a tela manda usar a vírgula. */
+function pontoAmbiguo(txt) {
+  var t = String(txt || '').replace(/[^\d.,]/g, '');
+  if (t.indexOf(',') >= 0 || t.indexOf('.') < 0) return false;
+  var partes = t.split('.');
+  return partes.length > 2 || partes[partes.length - 1].length > 2;
+}
 function lerValor(txt) {
   var t = String(txt || '').replace(/[^\d.,]/g, '');
-  if (!t) return 0;
+  if (!t || pontoAmbiguo(txt)) return 0;
   if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.');
   var n = parseFloat(t);
   return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
@@ -133,6 +141,7 @@ function lerValor(txt) {
 /* O que falta para poder salvar, na ordem em que a tela pede. A mesma frase aparece embaixo do botão apagado. */
 function oQueFalta() {
   if (!F.fotos.length) return 'Falta a foto do cupom, da nota ou do recibo.';
+  if (pontoAmbiguo(F.valor)) return 'Use vírgula para os centavos (exemplo: 1500,00).';
   if (!lerValor(F.valor)) return 'Falta o valor.';
   if (!String(F.fornecedor).trim()) return 'Falta dizer onde foi a despesa.';
   if (!F.idClassificacao) return 'Falta escolher o tipo de gasto.';
