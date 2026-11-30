@@ -14,7 +14,7 @@
  */
 'use strict';
 
-var VERSAO_APP = '1.29.1 (30/11/2026)';
+var VERSAO_APP = '1.29.3 (30/11/2026)';
 var CASCA_BANCO = 'app-compel-casca';    // o banco da casca; o de cada bloco é do bloco, e a casca nunca o apaga
 var FUSO_PADRAO = 'America/Sao_Paulo';   // pessoa sem base cai aqui (carta nº 9 do Núcleo): é o fuso que termina o dia primeiro
 var CASCA_ESPERA_DO_ENVIO_MS = 90000;    // o mesmo do campo/: o Apps Script frio com foto passa de 30 s em rede fraca
@@ -141,14 +141,22 @@ function cascaBlocoDoModulo(modulo) { return cascaBlocos().filter(function (b) {
 function cascaGuardarEnderecos(modulos) {
   return cascaLer('enderecos').then(function (antes) {
     var e = antes || {};
-    (modulos || []).forEach(function (m) {
+    return Promise.all((modulos || []).map(function (m) {
       var url = String(m && m.url || '').trim();
-      /* No modo 'servidor' da Operação o endereço antigo guardado fica: o bloco antigo ainda precisa dele para esvaziar a fila
-         (decisão 39), e o resumo do endereço novo o faria recusar. O cartão novo usa o endereço que chega no login, não este. */
-      var seguraAntigo = m && m.modulo === 'OPERACAO' && e.OPERACAO && typeof MODO_DA_OPERACAO === 'string' && MODO_DA_OPERACAO === 'servidor';
-      if (m && m.modulo && !seguraAntigo && /^https:\/\/\S+$/.test(url)) e[m.modulo] = url;
-    });
-    return cascaGravar('enderecos', e);
+      if (!m || !m.modulo || !/^https:\/\/\S+$/.test(url)) return null;
+      var b = cascaBlocoDoModulo(m.modulo);
+      // Sem bloco neste app, ou sem endereço guardado ainda: guarda o que veio.
+      if (!b || !b.resumo || !e[m.modulo]) { e[m.modulo] = url; return null; }
+      /* REGRA GERAL POR BLOCO (30/11/2026, pedido da Linha; vale para Segurança, Financeiro, Suporte e Operação): o endereço
+         do login é o do módulo no Portal e no App, e ele pode passar para o servidor novo antes de o BLOCO passar. O bloco só
+         fala com o endereço que o resumo dele reconhece (servidor.sha256). Por isso, endereço novo que NÃO bate com o resumo
+         não substitui um endereço guardado que bate: o bloco continua esvaziando a fila no servidor de sempre, e o cartão de
+         "Sistemas completos" usa o endereço novo, que vem do login e não deste guardado. Quando o resumo for o do servidor
+         novo (a virada do bloco, em versão nova), o endereço novo bate e é guardado. */
+      return Promise.all([cascaResumo(url), cascaResumo(e[m.modulo])]).then(function (h) {
+        if (h[0] === b.resumo || h[1] !== b.resumo) e[m.modulo] = url;
+      });
+    })).then(function () { return cascaGravar('enderecos', e); });
   });
 }
 function cascaServidorDe(bloco) {

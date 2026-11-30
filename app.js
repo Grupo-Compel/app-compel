@@ -144,7 +144,7 @@ function guardarEntrada(chave, r, senha) {
     E.atual = { chave: chave, dia: diaNoFuso(new Date(), fusoDe(p)) };
     // O endereço de cada módulo fica guardado para a fila dos blocos, que envia sem a pessoa na tela e sem sinal na
     // hora de guardar. Ele chegou com a senha conferida, e é conferido de novo pelo resumo antes de cada envio.
-    return Promise.all([gravarPessoas(), gravarAtual(), cascaGuardarEnderecos(p.modulos)]);
+    return Promise.all([gravarPessoas(), gravarAtual(), cascaGuardarEnderecos(p.modulos)]).then(lerBlocosUsaveis);
   });
 }
 
@@ -368,14 +368,70 @@ function siglaDe(m) { return String(m.modulo || m.nome || '?').replace(/[^A-Za-z
    o bloco antigo sabe enviá-lo (o IndexedDB é por endereço: a tela nova não o enxerga). Por isso o celular só passa ao
    sistema novo quando a fila do bloco antigo está contada e VAZIA. Fila ainda não contada, quebrada ou com diário: fica no
    bloco antigo e a tela avisa. Não depende de ninguém lembrar de esvaziar antes. */
-function filaDaOperacao() { var x = E.envio && E.envio.operacao; return x && typeof x.pendentes === 'number' ? x.pendentes : null; }
+/* O que conta como "fila": TODO diário que ainda não foi enviado, em qualquer estado (rascunho, encerrado, recusado). O
+   rascunho do dia é dado de campo como o encerrado, e o `pendentes` do bloco só conta o encerrado (é o que o envio manda);
+   por isso a casca lê o banco do bloco ela mesma, SÓ PARA LER: transação de leitura, sem versão (abre a que existe, nunca
+   cria nem troca esquema) e sem apagar nada. Banco que não existe é celular sem diário. Se não der para ler, o resultado é
+   "não sei" e o celular fica no bloco antigo, com aviso (30/11/2026, pedido da Linha). */
+var BANCO_DO_BLOCO_DA_OPERACAO = 'operacao-campo';
+function lerFilaDaOperacao() {
+  var vazio = { ok: true, rascunho: 0, encerrado: 0, recusado: 0 };
+  if (!window.indexedDB || typeof indexedDB.databases !== 'function') { E.filaOp = { ok: false }; return Promise.resolve(); }
+  return indexedDB.databases().then(function (lista) {
+    if (!lista.some(function (d) { return d.name === BANCO_DO_BLOCO_DA_OPERACAO; })) return vazio;
+    return new Promise(function (res) {
+      var r = indexedDB.open(BANCO_DO_BLOCO_DA_OPERACAO);
+      r.onupgradeneeded = function () { try { r.transaction.abort(); } catch (e) { } };
+      r.onerror = r.onblocked = function () { res({ ok: false }); };
+      r.onsuccess = function () {
+        var db = r.result;
+        if (!db.objectStoreNames.contains('diarios')) { db.close(); return res(vazio); }
+        var q = db.transaction('diarios', 'readonly').objectStore('diarios').getAll();
+        q.onsuccess = function () {
+          var o = { ok: true, rascunho: 0, encerrado: 0, recusado: 0 };
+          (q.result || []).forEach(function (d) { if (d && d.estado !== 'enviado') o[d.estado === 'encerrado' ? 'encerrado' : d.estado === 'recusado' ? 'recusado' : 'rascunho']++; });
+          db.close(); res(o);
+        };
+        q.onerror = function () { db.close(); res({ ok: false }); };
+      };
+    });
+  }).catch(function () { return { ok: false }; }).then(function (o) { if (o) E.filaOp = o; });
+}
+function filaDaOperacao() { var f = E.filaOp; return f && f.ok ? f.rascunho + f.encerrado + f.recusado : null; }
 function operacaoNoServidor(m) { return m.modulo === 'OPERACAO' && typeof MODO_DA_OPERACAO === 'string' && MODO_DA_OPERACAO === 'servidor' && filaDaOperacao() === 0; }
 function avisoDaFilaPresa() {
-  var n = filaDaOperacao();
-  if (!n || typeof MODO_DA_OPERACAO !== 'string' || MODO_DA_OPERACAO !== 'servidor') return '';
-  return '<div class="aviso atencao" id="avisoFilaPresa">Há ' + n + (n === 1 ? ' diário da Operação esperando' : ' diários da Operação esperando') + ' para enviar neste celular. Abra o Diário da equipe com sinal até enviar tudo; depois o app muda sozinho para o sistema novo.</div>';
+  if (typeof MODO_DA_OPERACAO !== 'string' || MODO_DA_OPERACAO !== 'servidor' || !E.filaOp) return '';
+  var f = E.filaOp, texto = '';
+  if (!f.ok) texto = 'Não consegui conferir se há diário da Operação neste celular esperando. Por segurança, o app continua no Diário de sempre. Feche e abra o app; se continuar assim, avise a administração.';
+  else if (f.rascunho || f.encerrado || f.recusado) {
+    var partes = [];
+    if (f.rascunho) partes.push(f.rascunho + (f.rascunho === 1 ? ' diário ainda aberto: termine e encerre o diário' : ' diários ainda abertos: termine e encerre os diários'));
+    if (f.encerrado) partes.push(f.encerrado + (f.encerrado === 1 ? ' diário encerrado esperando para enviar' : ' diários encerrados esperando para enviar') + ': abra com sinal até enviar');
+    if (f.recusado) partes.push(f.recusado + (f.recusado === 1 ? ' diário recusado' : ' diários recusados') + ': avise a administração');
+    texto = 'Neste celular da Operação há ' + partes.join('; ') + '. Depois que não sobrar nenhum, o app muda sozinho para o sistema novo.';
+  }
+  return texto ? '<div class="aviso atencao" id="avisoFilaPresa">' + esc(texto) + '</div>' : '';
 }
-function telaDoCelular(m) { if (operacaoNoServidor(m)) return null; var b = cascaBlocoDoModulo(m.modulo); return b && b.entrada ? b : null; }
+/* O bloco só vale neste celular se o endereço guardado dele bate com o resumo (E.blocoUsavel, conferido na entrada e ao abrir).
+   Sem isso (o módulo foi para o servidor novo e o celular nunca teve o endereço antigo, ou o bloco ainda não virou), a
+   tela do celular some e o cartão abre o sistema, com o token. Enquanto ainda não conferiu, vale como antes. */
+E.blocoUsavel = {};
+var seqBlocosUsaveis = 0;
+function lerBlocosUsaveis() {
+  /* Duas conferências podem andar juntas (ao abrir e na entrada): só a mais nova grava, senão a velha, que viu o celular
+     sem endereço, apagaria o que a nova acabou de achar. Sem endereço guardado = ainda não sei (continua como antes); só
+     "o endereço guardado não bate com o resumo" esconde o bloco. */
+  var minha = ++seqBlocosUsaveis, antes = JSON.stringify(E.blocoUsavel);
+  return Promise.all(cascaBlocos().filter(function (b) { return b.servidor && b.resumo; }).map(function (b) {
+    return cascaServidorDe(b).then(function (r) { if (minha === seqBlocosUsaveis) { if (r && r.ok) E.blocoUsavel[b.id] = true; else if (r && r.enderecoMudou) E.blocoUsavel[b.id] = false; else delete E.blocoUsavel[b.id]; } }, function () { });
+  })).then(function () { if (minha === seqBlocosUsaveis && JSON.stringify(E.blocoUsavel) !== antes) desenharSeLogado(); });   // só redesenha se algo mudou: um redesenho à toa engole o toque da pessoa
+}
+function telaDoCelular(m) {
+  if (operacaoNoServidor(m)) return null;
+  var b = cascaBlocoDoModulo(m.modulo);
+  if (!b || !b.entrada) return null;
+  return E.blocoUsavel[b.id] === false ? null : b;
+}
 /* O CARTÃO DE BAIXO ABRE O QUÊ (casca 1.11, 27/10/2026). Num bloco das duas espécies que tem acesso rápido, a tela do
    celular já está nos botões de cima: o cartão de "Sistemas completos" é o sistema inteiro, o do Google, que é o que o
    Dalton chamou de "módulo completo". Sem acesso rápido, o cartão continua abrindo a tela do celular, como antes. */
@@ -484,7 +540,7 @@ function lerEnvio() {
       var antes = E.envio[b.id] || {};
       E.envio[b.id] = { pendentes: v[0], estado: v[1] || null, acordadas: v[2] || [], enviando: antes.enviando, quebrado: antes.quebrado && v[0] === null };
     });
-  })).then(function () { return cascaLer('instalacao'); }).then(function (i) { E.instalacao = i || null; desenharSeLogado(); });
+  })).then(lerFilaDaOperacao).then(function () { return cascaLer('instalacao'); }).then(function (i) { E.instalacao = i || null; desenharSeLogado(); });
 }
 function totalPendente() { return Object.keys(E.envio).reduce(function (t, k) { return t + (+E.envio[k].pendentes || 0); }, 0); }
 function enviarBloco(id, motivo) {
@@ -955,7 +1011,8 @@ function telaPerfil() {
    com o resumo publicado e se o bloco ficou guardado para abrir sem sinal. O endereço nunca aparece: só "confere". */
 function lerSaude() {
   var p = pessoaAtual(); if (!p) return Promise.resolve();
-  var vistos = {}, blocos = (p.modulos || []).map(telaDoCelular).filter(function (b) { if (!b || vistos[b.id]) return false; return (vistos[b.id] = true); });
+  /* O quadro lista o bloco mesmo escondido (endereço que não bate): é aqui que a administração vê "mudou". */
+  var vistos = {}, blocos = (p.modulos || []).map(function (m) { if (operacaoNoServidor(m)) return null; var b = cascaBlocoDoModulo(m.modulo); return b && b.entrada ? b : null; }).filter(function (b) { if (!b || vistos[b.id]) return false; return (vistos[b.id] = true); });
   return Promise.all([cascaLer('instalacao').catch(function () { return null; })].concat(blocos.map(function (b) {
     // Bloco sem servidor (só do celular, sem fila nem conversa) não tem o que conferir: não aparece "mudou" à toa.
     var servidor = (b.envia || b.posta) ? cascaServidorDe(b).then(function (r) { return r.ok ? 'confere' : r.semEndereco ? 'ainda não chegou' : 'mudou'; }, function () { return 'não deu para conferir'; }) : Promise.resolve('');
@@ -1450,7 +1507,7 @@ function iniciar() {
     perguntarSePedeMatricula();
     // O "!" da faixa das telas dos blocos chega aqui por #relatar (04/11/2026).
     if (location.hash === '#relatar') { try { history.replaceState(null, '', location.pathname); } catch (e) { } if (E.atual && E.relatoLigado) irRelato(); }
-    return carregarEnvioDosBlocos().then(lerEnvio).then(function () { return enviarOQueEspera('ao abrir'); });
+    return carregarEnvioDosBlocos().then(lerEnvio).then(lerBlocosUsaveis).then(function () { return enviarOQueEspera('ao abrir'); });
   }, function () {
     $('corpo').innerHTML = '<div class="conteudo"><div class="aviso erro">Este navegador não deixou o app guardar dados (modo anônimo?). Abra o app instalado ou o navegador normal.</div></div>';
   });
