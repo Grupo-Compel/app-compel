@@ -14,7 +14,7 @@
  */
 'use strict';
 
-var VERSAO_APP = '1.29.3 (30/11/2026)';
+var VERSAO_APP = '1.29.5 (30/11/2026)';
 var CASCA_BANCO = 'app-compel-casca';    // o banco da casca; o de cada bloco é do bloco, e a casca nunca o apaga
 var FUSO_PADRAO = 'America/Sao_Paulo';   // pessoa sem base cai aqui (carta nº 9 do Núcleo): é o fuso que termina o dia primeiro
 var CASCA_ESPERA_DO_ENVIO_MS = 90000;    // o mesmo do campo/: o Apps Script frio com foto passa de 30 s em rede fraca
@@ -138,6 +138,9 @@ function cascaBlocoDoModulo(modulo) { return cascaBlocos().filter(function (b) {
    para o envio sem sinal e em segundo plano. Antes de qualquer envio, a casca confere o resumo que o bloco publicou: o
    endereço que não bate é recusado, nada se apaga, e nenhum outro endereço é tentado (cartas nº 10 e nº 11 do Núcleo;
    nº 6 da Operação). A conferência é da casca, e não de cada bloco, para existir uma vez só. */
+/* Os resumos que o bloco reconhece: um, ou dois só na versão de transição da virada (o servidor de hoje e o novo). Nunca mais de
+   dois: a conferência já recusa, e aqui um terceiro seria ignorado de qualquer jeito. */
+function cascaResumosDoBloco(b) { return b && Array.isArray(b.resumos) && b.resumos.length ? b.resumos.slice(0, 2) : b && b.resumo ? [b.resumo] : []; }
 function cascaGuardarEnderecos(modulos) {
   return cascaLer('enderecos').then(function (antes) {
     var e = antes || {};
@@ -146,7 +149,7 @@ function cascaGuardarEnderecos(modulos) {
       if (!m || !m.modulo || !/^https:\/\/\S+$/.test(url)) return null;
       var b = cascaBlocoDoModulo(m.modulo);
       // Sem bloco neste app, ou sem endereço guardado ainda: guarda o que veio.
-      if (!b || !b.resumo || !e[m.modulo]) { e[m.modulo] = url; return null; }
+      if (!b || !cascaResumosDoBloco(b).length || !e[m.modulo]) { e[m.modulo] = url; return null; }
       /* REGRA GERAL POR BLOCO (30/11/2026, pedido da Linha; vale para Segurança, Financeiro, Suporte e Operação): o endereço
          do login é o do módulo no Portal e no App, e ele pode passar para o servidor novo antes de o BLOCO passar. O bloco só
          fala com o endereço que o resumo dele reconhece (servidor.sha256). Por isso, endereço novo que NÃO bate com o resumo
@@ -154,7 +157,8 @@ function cascaGuardarEnderecos(modulos) {
          "Sistemas completos" usa o endereço novo, que vem do login e não deste guardado. Quando o resumo for o do servidor
          novo (a virada do bloco, em versão nova), o endereço novo bate e é guardado. */
       return Promise.all([cascaResumo(url), cascaResumo(e[m.modulo])]).then(function (h) {
-        if (h[0] === b.resumo || h[1] !== b.resumo) e[m.modulo] = url;
+        var reconhecidos = cascaResumosDoBloco(b);
+        if (reconhecidos.indexOf(h[0]) >= 0 || reconhecidos.indexOf(h[1]) < 0) e[m.modulo] = url;
       });
     })).then(function () { return cascaGravar('enderecos', e); });
   });
@@ -164,7 +168,7 @@ function cascaServidorDe(bloco) {
     var url = String(e && e[bloco.servidor] || '').trim(), nome = bloco.nome || bloco.id;
     if (!url) return { semEndereco: true, erro: 'O endereço do servidor de ' + nome + ' ainda não chegou a este celular. Entre no app com sinal uma vez.' };
     return cascaResumo(url).then(function (r) {
-      if (!bloco.resumo || r !== bloco.resumo) return { enderecoMudou: true, erro: 'O endereço do servidor de ' + nome + ' mudou. Avise a administração.' };
+      if (cascaResumosDoBloco(bloco).indexOf(r) < 0) return { enderecoMudou: true, erro: 'O endereço do servidor de ' + nome + ' mudou. Avise a administração.' };
       return { ok: true, url: url };
     });
   });

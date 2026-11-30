@@ -36,6 +36,7 @@ var LOGIN = 'https://login.teste.invalid/exec';
 var SERVIDOR_EXEMPLO = 'https://exemplo.teste.invalid/exec';
 var SERVIDOR_OUTRO = 'https://outro.teste.invalid/exec';
 var SERVIDOR_OPERACAO = 'https://operacao.teste.invalid/exec';
+var SERVIDOR_SUPORTE_NOVO = 'https://suporte-novo.teste.invalid/exec';
 var SERVIDOR_CONVERSA = 'https://conversa.teste.invalid/exec';
 
 /* ---------- a cópia do site, com o bloco de exemplo ---------- */
@@ -52,7 +53,8 @@ function prepararSite() {
   // repositório, com o resumo do servidor de verdade, não muda.
   fs.writeFileSync(path.join(raiz, 'blocos', 'operacao', 'servidor.sha256'), crypto.createHash('sha256').update(SERVIDOR_OPERACAO).digest('hex') + '\n');
   // O bloco do Suporte (T63) fala com um servidor imitado: o resumo, na cópia, é o do endereço inventado do teste.
-  fs.writeFileSync(path.join(raiz, 'blocos', 'suporte', 'servidor.sha256'), crypto.createHash('sha256').update(SERVIDOR_OUTRO).digest('hex') + '\n');
+  // Duas linhas: a versão de transição da virada (o servidor de hoje e o novo), como o bloco real terá no dia (casca 1.29.5).
+  fs.writeFileSync(path.join(raiz, 'blocos', 'suporte', 'servidor.sha256'), crypto.createHash('sha256').update(SERVIDOR_OUTRO).digest('hex') + '\n' + crypto.createHash('sha256').update(SERVIDOR_SUPORTE_NOVO).digest('hex') + '\n');
   // Um segundo bloco, só do celular e sem envio, para o exemplo abrir com contexto (FRONTEIRA §5.4; T38). É a forma do
   // checklist da Segurança aberto pelo diário da Operação, sem o que é de cada um.
   var outro = path.join(raiz, 'blocos', 'outro'); fs.mkdirSync(outro, { recursive: true });
@@ -1534,6 +1536,32 @@ var TESTES = {
     var cartao = await q.textContent('#modulos .n-modulo[data-i="5"]');
     afirmar(cartao.indexOf('funciona sem sinal') < 0, 'celular que nunca entrou: o cartão não pode prometer "funciona sem sinal": ' + cartao);
     await b.ctx.close();
+  },
+  /* O resumo em lista (casca 1.29.5, decisão da Linha, 30/11/2026): o bloco publicado na transição reconhece o servidor de hoje E o
+     novo, e o T0 é só o login trocar o endereço do módulo. Um terceiro endereço continua recusado, e a lista só vale até dois. */
+  T79_resumo_em_lista_antigo_e_novo: async function () {
+    function suporte(url) { return { modulo: 'SUPORTE', nome: 'Dúvidas', url: url, perfil: 'COLABORADOR', liberado: true }; }
+    // (a) antes do T0: o login ainda traz o servidor de hoje; a aba Dúvidas aparece.
+    var x = loginComAna({ modulos: [suporte(SERVIDOR_OUTRO)] }), a = await abrir(x.L), p = a.page;
+    await entrarCpf(p, x.cpf, 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana'); await p.waitForTimeout(400);
+    afirmar(await p.isVisible('#abaDuvidas'), 'antes do T0 (endereço de hoje): a aba Dúvidas devia aparecer');
+    await a.ctx.close();
+    // (b) depois do T0: o login traz o servidor novo; guarda o novo, e a aba continua.
+    var y = loginComAna({ modulos: [suporte(SERVIDOR_SUPORTE_NOVO)] }), b = await abrir(y.L), q = b.page;
+    await q.evaluate(function (u) { return cascaGravar('enderecos', { SUPORTE: u }); }, SERVIDOR_OUTRO);
+    await entrarCpf(q, y.cpf, 'senha-da-ana'); await esperarTexto(q, 'Olá, Ana'); await q.waitForTimeout(400);
+    afirmar(await q.isVisible('#abaDuvidas'), 'depois do T0 (endereço novo): a aba Dúvidas devia continuar');
+    var guardado = await q.evaluate(function () { return cascaLer('enderecos').then(function (e) { return e.SUPORTE; }); });
+    afirmar(guardado === SERVIDOR_SUPORTE_NOVO, 'depois do T0 o endereço novo devia ficar guardado; ficou ' + guardado);
+    await b.ctx.close();
+    // (c) um terceiro endereço continua recusado: o bloco some, como qualquer endereço que o resumo não reconhece.
+    var z = loginComAna({ modulos: [suporte('https://terceiro.teste.invalid/exec')] }), c = await abrir(z.L), r = c.page;
+    await entrarCpf(r, z.cpf, 'senha-da-ana'); await esperarTexto(r, 'Olá, Ana'); await r.waitForTimeout(400);
+    afirmar(!(await r.isVisible('#abaDuvidas')), 'um terceiro endereço devia continuar recusado (a aba some)');
+    // (d) a lista só vale até dois: a terceira linha, se chegasse, seria ignorada.
+    var n = await r.evaluate(function () { return cascaResumosDoBloco({ resumos: ['a', 'b', 'c'] }).length; });
+    afirmar(n === 2, 'a casca só devia reconhecer até dois resumos; reconheceu ' + n);
+    await c.ctx.close();
   },
   T73_posicao_do_lancamento_no_carimbo: async function () {
     var OP = { modulo: 'OPERACAO', nome: 'Operação', url: SERVIDOR_OPERACAO, perfil: 'ADMIN', liberado: true };

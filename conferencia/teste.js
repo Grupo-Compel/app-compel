@@ -109,7 +109,12 @@ var casos = [
       'blocos/suporte/index.html': '<p>x</p>', 'blocos/suporte/fila.js': '//', 'blocos/suporte/servidor.sha256': RESUMO }), regras: [4] },
   { nome: 'noInicio que não é sim nem não', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ atalhos: [{ id: 'diario', nome: 'Diário', perfis: ['*'], noInicio: 'nao' }] }) }), regras: [4] },
   { nome: 'bloco com envia e posta juntos', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ posta: { app: 'campo' } }) }), regras: [4] },
-  { nome: 'resumo com dois valores (a segunda porta)', arquivos: com({ 'blocos/operacao/servidor.sha256': RESUMO + 'b'.repeat(64) + '\n' }), regras: [4] },
+  // A virada de um bloco (casca 1.29.5, decisão da Linha, 30/11/2026): na versão de transição o arquivo traz DOIS resumos, o do
+  // servidor de hoje e o do novo, e o T0 é só trocar o endereço do módulo no login. Mais de dois, ou o mesmo duas vezes, não.
+  { nome: 'resumo com dois valores diferentes (antigo e novo) passa', arquivos: com({ 'blocos/operacao/servidor.sha256': RESUMO + 'b'.repeat(64) + '\n' }), regras: [] },
+  { nome: 'resumo com três valores (uma terceira porta)', arquivos: com({ 'blocos/operacao/servidor.sha256': RESUMO + 'b'.repeat(64) + '\n' + 'c'.repeat(64) + '\n' }), regras: [4] },
+  { nome: 'o mesmo resumo duas vezes', arquivos: com({ 'blocos/operacao/servidor.sha256': RESUMO + RESUMO }), regras: [4] },
+  { nome: 'dois resumos, um deles que não é SHA-256', arquivos: com({ 'blocos/operacao/servidor.sha256': RESUMO + 'abc\n' }), regras: [4] },
   { nome: 'resumo que não é SHA-256', arquivos: com({ 'blocos/operacao/servidor.sha256': 'abc\n' }), regras: [4] },
   { nome: 'envio sem o app que o servidor espera', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ envia: { etiqueta: 'enviar-diarios', script: 'fila.js' } }) }), regras: [4] },
   { nome: 'arquivo de envio fora da lista', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ envia: { etiqueta: 'enviar-diarios', app: 'campo', script: 'envio.js' } }), 'blocos/operacao/envio.js': '//' }), regras: [4] },

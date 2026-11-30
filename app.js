@@ -422,7 +422,7 @@ function lerBlocosUsaveis() {
      sem endereço, apagaria o que a nova acabou de achar. Sem endereço guardado = ainda não sei (continua como antes); só
      "o endereço guardado não bate com o resumo" esconde o bloco. */
   var minha = ++seqBlocosUsaveis, antes = JSON.stringify(E.blocoUsavel);
-  return Promise.all(cascaBlocos().filter(function (b) { return b.servidor && b.resumo; }).map(function (b) {
+  return Promise.all(cascaBlocos().filter(function (b) { return b.servidor && cascaResumosDoBloco(b).length; }).map(function (b) {
     return cascaServidorDe(b).then(function (r) { if (minha === seqBlocosUsaveis) { if (r && r.ok) E.blocoUsavel[b.id] = true; else if (r && r.enderecoMudou) E.blocoUsavel[b.id] = false; else delete E.blocoUsavel[b.id]; } }, function () { });
   })).then(function () { if (minha === seqBlocosUsaveis && JSON.stringify(E.blocoUsavel) !== antes) desenharSeLogado(); });   // só redesenha se algo mudou: um redesenho à toa engole o toque da pessoa
 }
