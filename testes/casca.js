@@ -52,6 +52,8 @@ function prepararSite() {
   // O bloco da Operação (T46) fala com um servidor imitado: na cópia, o resumo é o do endereço inventado. O arquivo do
   // repositório, com o resumo do servidor de verdade, não muda.
   fs.writeFileSync(path.join(raiz, 'blocos', 'operacao', 'servidor.sha256'), crypto.createHash('sha256').update(SERVIDOR_OPERACAO).digest('hex') + '\n');
+  // O bloco do Financeiro (T82) também fala com o servidor imitado do exemplo: na cópia, o resumo é o do endereço inventado.
+  fs.writeFileSync(path.join(raiz, 'blocos', 'financeiro', 'servidor.sha256'), crypto.createHash('sha256').update(SERVIDOR_EXEMPLO).digest('hex') + '\n');
   // O bloco do Suporte (T63) fala com um servidor imitado: o resumo, na cópia, é o do endereço inventado do teste.
   // Duas linhas: a versão de transição da virada (o servidor de hoje e o novo), como o bloco real terá no dia (casca 1.29.5).
   fs.writeFileSync(path.join(raiz, 'blocos', 'suporte', 'servidor.sha256'), crypto.createHash('sha256').update(SERVIDOR_OUTRO).digest('hex') + '\n' + crypto.createHash('sha256').update(SERVIDOR_SUPORTE_NOVO).digest('hex') + '\n');
@@ -1709,6 +1711,38 @@ var TESTES = {
     var janela2 = await aguardar2;
     await janela2.waitForURL(/modulo\.teste\.invalid\/terceiro\?t=tok-/);
     await b.ctx.close();
+  },
+  /* O Financeiro no servidor novo (30/11/2026): a rota da foto do comprovante ainda NÃO está ligada ({ naoLigado: true }), e a tela
+     exigia a foto para salvar, então ninguém conseguiria prestar conta. Quando o servidor diz que a foto não está ligada, a tela
+     deixa lançar sem ela, e só nesse caso: qualquer outra falha de foto continua exigindo a foto. */
+  T82_financeiro_lanca_sem_foto_quando_o_servidor_nao_liga_a_foto: async function () {
+    var FIN = { modulo: 'FINANCEIRO', nome: 'Prestar contas', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [FIN] }), a = await abrir(x.L, { servidor: S }), p = a.page;
+    var caixa = { id: 'CX-1', tipo: 'Viagem', mes: '2026-11', aprovado: '100,00', prestado: '0,00', saldo: '100,00', prazo: '', atrasado: false, status: 'A', statusTexto: 'Aberto', podePrestar: true };
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sf-1', valeAte: Date.now() + 6 * 36e5 };
+      if (c.acao === 'meusCaixas') return { ok: true, itens: [caixa] };
+      if (c.acao === 'caixa') return { ok: true, caixa: caixa, linhas: [], foraDoPrevisto: null };
+      if (c.acao === 'classificacoes') return { ok: true, itens: [{ id: 'CXC001', nome: 'Combustível', grupo: '', dica: '' }] };
+      if (c.acao === 'guardarFoto') return { ok: false, naoLigado: true, erro: 'O envio da foto do comprovante ainda não está ligado neste servidor.' };
+      if (c.acao === 'lancarItem') return { ok: true, id: 'L1', foraDoPrevisto: true, jaLancado: '10,00', faltaPrestar: '90,00', sugereEnviar: false };
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    afirmar(/Prestar conta de caixa/.test(await texto(p, '#atalhos')), 'o acesso rápido devia ter "Prestar conta de caixa"');
+    await p.click('#atalhos [data-atalho="prestar"]'); await p.waitForURL(/\/blocos\/financeiro\/index\.html#ctx=/); await esperarTexto(p, 'Nova despesa');
+    await p.fill('[data-campo="valor"]', '10,00'); await p.fill('[data-campo="fornecedor"]', 'Posto Teste'); await p.selectOption('[data-campo="idClassificacao"]', 'CXC001');
+    afirmar(await p.isDisabled('[data-acao="salvar"]'), 'sem foto e com o servidor ainda não avisado, o salvar fica apagado');
+    await p.evaluate(function () {
+      var c = document.createElement('canvas'); c.width = 20; c.height = 20; c.getContext('2d').fillRect(0, 0, 20, 20);
+      return new Promise(function (ok) { c.toBlob(function (b) { tirarFoto(new File([b], 'f.jpg', { type: 'image/jpeg' })); ok(); }, 'image/jpeg'); });
+    });
+    await esperarTexto(p, 'ainda não está ligado');
+    await p.waitForFunction(function () { var b = document.querySelector('[data-acao="salvar"]'); return b && !b.disabled; }, null, { timeout: 10000 });
+    await p.click('[data-acao="salvar"]'); await esperarTexto(p, 'Despesa salva');
+    var q = S.pedidos.filter(function (c) { return c.acao === 'lancarItem'; });
+    afirmar(q.length === 1 && Array.isArray(q[0].links) && q[0].links.length === 0, 'o lançamento devia ir sem links de foto: ' + JSON.stringify(q[0]));
+    await a.ctx.close();
   },
   T73_posicao_do_lancamento_no_carimbo: async function () {
     var OP = { modulo: 'OPERACAO', nome: 'Operação', url: SERVIDOR_OPERACAO, perfil: 'ADMIN', liberado: true };
