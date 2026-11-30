@@ -49,7 +49,11 @@ Sem ela, ou com ela incompleta, a conferência recusa a publicação.
 (o `url` da `MODULOS`, sem os espaços das pontas). Antes de cada envio, a casca confere o endereço que veio do login
 contra esse resumo. Se não bater, nada sai, nada se apaga, e a tela de Envio diz *"O endereço do servidor de <bloco>
 mudou. Avise a administração."* O conserto de uma troca de implantação de propósito é republicar o bloco com o resumo
-novo. **Um resumo só**: um segundo seria uma segunda porta (carta nº 8 do App à Operação). **Única exceção, a virada de um bloco** (30/11/2026, decisão da Linha): na versão de transição o arquivo traz **duas** linhas, o resumo do servidor de hoje e o do novo, e o T0 é só trocar o endereço do módulo no login; passada a virada, volta a ter uma linha. Três, ou a mesma repetida, a conferência recusa.
+novo. **Regra: um resumo só**: um segundo seria uma segunda porta (carta nº 8 do App à Operação).
+
+**Única exceção, a virada de um bloco** (30/11/2026, decisão da Linha): na versão de transição o arquivo traz **duas** linhas, o resumo do servidor de hoje e o do novo, e o T0 é só trocar o endereço do módulo no login; passada a virada, volta a uma linha só, em novo envio. Mais de duas, a mesma repetida e linha que não seja SHA-256 (64 caracteres hexadecimais) a conferência recusa. Linha em branco, fim de linha do Windows (CRLF) e espaços nas pontas são limpos antes de chegar à casca e não contam.
+
+**Condição da virada de um bloco COM fila** (Operação, Segurança; Revisão → App nº 7, 30/11/2026): no instante em que o login traz o endereço novo, a fila que estava guardada no celular vai ao servidor novo, levando a sessão, o token e os ids de foto do servidor antigo. Nada apaga o diário do celular, mas a resposta do servidor novo decide o que acontece com ele. Por isso o servidor novo precisa aceitar o mesmo corpo do envio e, para sessão ou token que não conhece, responder `semSessao` (o bloco guarda e pede entrada de novo), **nunca** `erros` nem `desligado`: o primeiro faz o registro virar "recusado" e o segundo desliga o celular até um código novo (`blocos/operacao/fila.js`). Quem vira o servidor confere isso antes do T0.
 
 Para calcular o resumo: `printf '%s' 'https://script.google.com/macros/s/…/exec' | sha256sum` (o endereço inteiro,
 sem quebra de linha no fim). O endereço não entra no repositório; só o resumo.
