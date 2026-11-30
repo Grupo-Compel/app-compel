@@ -132,7 +132,9 @@ function lerValor(txt) {
 
 /* O que falta para poder salvar, na ordem em que a tela pede. A mesma frase aparece embaixo do botão apagado. */
 function oQueFalta() {
-  if (!F.fotos.length) return 'Falta a foto do cupom, da nota ou do recibo.';
+  /* Com o servidor dizendo que a foto do comprovante NÃO está ligada (naoLigado, 30/11/2026), a despesa pode ir sem foto, para a
+     prestação não parar. Só nesse caso: qualquer outra falha de foto continua exigindo a foto. */
+  if (!F.fotos.length && !S.fotoNaoLigada) return 'Falta a foto do cupom, da nota ou do recibo.';
   if (!lerValor(F.valor)) return 'Falta o valor.';
   if (!String(F.fornecedor).trim()) return 'Falta dizer onde foi a despesa.';
   if (!F.idClassificacao) return 'Falta escolher o tipo de gasto.';
@@ -196,6 +198,7 @@ function tirarFoto(arquivo) {
     })
     .then(function (r) {
       S.ocupado = false; S.info = '';
+      if (!r.ok && r.naoLigado) { S.fotoNaoLigada = true; S.msg = 'O envio da foto do comprovante ainda não está ligado. Você pode lançar a despesa sem foto; guarde o comprovante.'; return desenhar(); }
       if (!r.ok) { S.msg = r.erro || 'Não consegui enviar a foto. Tire de novo.'; return desenhar(); }
       F.fotos.push({ link: r.link, url: miniatura });
       desenhar();
