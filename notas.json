@@ -1,6 +1,8 @@
 {
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
+    { "titulo": "App 1.29.1 · 30/11/2026", "itens": [
+      "Se este celular ainda tiver diário da Operação esperando para enviar, o app avisa e continua no Diário de sempre até tudo ser enviado; só depois passa para o sistema novo." ] },
     { "titulo": "App 1.29.0 · 27/11/2026", "itens": [
       "Preparação para a troca da Operação para o servidor novo. Nada muda na tela agora: a troca só acontece num dia combinado, com a administração avisando antes." ] },
     { "titulo": "App 1.28.0 · 26/11/2026", "itens": [
