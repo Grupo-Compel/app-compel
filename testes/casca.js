@@ -1535,6 +1535,56 @@ var TESTES = {
     afirmar(cartao.indexOf('funciona sem sinal') < 0, 'celular que nunca entrou: o cartão não pode prometer "funciona sem sinal": ' + cartao);
     await b.ctx.close();
   },
+  /* Descartar diário (decisão 85 do Dalton, 30/11/2026): no aviso "há diário aberto", a pessoa escolhe UM diário da lista, e ele sai
+     do aparelho depois de confirmação em dois passos que diz o que se perde (encerrado esperando envio: primeiro "Enviar agora", e
+     uma confirmação a mais). As fotos saem junto, menos a que outra folha usa. Fica um registro do descarte no celular. O "já
+     lançado por outro" aparece na lista mas NÃO segura a troca de sistema. */
+  T77_descartar_diario_da_fila_presa: async function () {
+    var OP = { modulo: 'OPERACAO', nome: 'Operação', url: 'https://modulo.teste.invalid/operacao/entrar', perfil: 'ENCARREGADO', liberado: true };
+    var x = loginComAna({ modulos: [OP] }), a = await abrir(x.L, { modoOperacao: 'servidor' }), p = a.page;
+    await p.evaluate(function (u) { return cascaGravar('enderecos', { OPERACAO: u }); }, SERVIDOR_OPERACAO);
+    await p.evaluate(function () {
+      function d(id, estado, extra) { return Object.assign({ id: id, dia: '2026-11-29', estado: estado, form: { prefixo: 'CPL-TST-A1', pessoas: [{}, {}], codigos: [{}] }, fotos: {} }, extra || {}); }
+      return Promise.all([guardarFoto({ id: 'f-frente', blob: null }), guardarFoto({ id: 'f-rosto', blob: null }), guardarFoto({ id: 'f-outra', blob: null })]).then(function () {
+        return Promise.all([guardarDiario(d('d-rasc', 'rascunho', { fotos: { FRENTE: 'f-frente' }, rosto: 'f-rosto' })),
+          guardarDiario(d('d-ja', 'jaLancado', { rosto: 'f-rosto' })),
+          guardarDiario(d('d-enc', 'encerrado', { fotos: { FRENTE: 'f-outra' } }))]);
+      });
+    });
+    await p.reload(); await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
+    function nosDiarios() { return p.evaluate(function () { return listarDiarios().then(function (l) { return l.map(function (d) { return d.id; }).sort(); }); }); }
+    function nasFotos() { return p.evaluate(function () { return new Promise(function (ok) { var r = indexedDB.open('operacao-campo'); r.onsuccess = function () { var q = r.result.transaction('fotos').objectStore('fotos').getAllKeys(); q.onsuccess = function () { ok(q.result.sort()); r.result.close(); }; }; }); }); }
+    afirmar(/Descartar diário/.test(await p.textContent('#avisoFilaPresa')), 'o aviso da fila presa devia ter o botão "Descartar diário"');
+    await p.click('[data-acao="abrirDescarte"]');
+    var lista = await p.textContent('#descarte');
+    afirmar(/29\/11\/2026/.test(lista) && /CPL-TST-A1/.test(lista) && /Rascunho/.test(lista) && /2 pessoas/.test(lista) && /1 código/.test(lista), 'a lista devia dizer dia, equipe, estado e o que tem dentro: ' + lista);
+    afirmar(/Já lançado/i.test(lista) && /Encerrado/.test(lista), 'a lista devia trazer também o já lançado e o encerrado: ' + lista);
+    // Passo 1: diz o que se perde; cancelar não apaga nada.
+    await p.click('[data-acao="descartarEscolher"][data-id="d-rasc"]');
+    afirmar(/perde/i.test(await p.textContent('#descarte')), 'o primeiro passo devia dizer o que se perde');
+    await p.click('[data-acao="descartarCancelar"]');
+    afirmar((await nosDiarios()).indexOf('d-rasc') >= 0, 'cancelar não pode apagar nada');
+    // Passo 2: a segunda confirmação apaga SÓ o escolhido, as fotos dele, e a foto que outra folha usa fica.
+    await p.click('[data-acao="descartarEscolher"][data-id="d-rasc"]'); await p.click('[data-acao="descartarAvancar"]');
+    afirmar((await nosDiarios()).indexOf('d-rasc') >= 0, 'depois do primeiro "continuar" o diário ainda existe');
+    await p.click('[data-acao="descartarAvancar"]');
+    for (var i = 0; i < 30 && (await nosDiarios()).indexOf('d-rasc') >= 0; i++) await p.waitForTimeout(100);
+    afirmar(JSON.stringify(await nosDiarios()) === JSON.stringify(['d-enc', 'd-ja']), 'só o escolhido devia sair: ' + JSON.stringify(await nosDiarios()));
+    afirmar(JSON.stringify(await nasFotos()) === JSON.stringify(['f-outra', 'f-rosto']), 'a foto dele sai, a que outra folha usa fica: ' + JSON.stringify(await nasFotos()));
+    var reg = await p.evaluate(function () { return cascaLer('descartes'); });
+    afirmar(reg && reg.length === 1 && reg[0].dia === '2026-11-29' && reg[0].equipe === 'CPL-TST-A1' && reg[0].estado === 'rascunho' && reg[0].em && reg[0].quem === '99901', 'devia ficar o registro do descarte (dia, equipe, hora, quem): ' + JSON.stringify(reg));
+    // Encerrado esperando envio: aparece o "Enviar agora" e o descarte pede um passo a mais.
+    afirmar(!!(await p.$('#descarte [data-acao="enviarBloco"]')), 'o encerrado devia oferecer "Enviar agora" antes de descartar');
+    await p.click('[data-acao="descartarEscolher"][data-id="d-enc"]'); await p.click('[data-acao="descartarAvancar"]'); await p.click('[data-acao="descartarAvancar"]');
+    afirmar((await nosDiarios()).indexOf('d-enc') >= 0, 'o encerrado não sai com duas confirmações só');
+    await p.click('[data-acao="descartarAvancar"]');
+    for (var j = 0; j < 30 && (await nosDiarios()).indexOf('d-enc') >= 0; j++) await p.waitForTimeout(100);
+    afirmar(JSON.stringify(await nosDiarios()) === JSON.stringify(['d-ja']), 'com a terceira confirmação o encerrado sai: ' + JSON.stringify(await nosDiarios()));
+    // O "já lançado por outro" não segura a troca: sobrou só ele, e o celular passa ao sistema novo.
+    await p.waitForFunction(function () { return !!document.querySelector('#modulos .n-modulo[data-i="0"]'); }, null, { timeout: 15000 });
+    afirmar(!(await p.$('#atalhos [data-atalho="diario"]')), 'só o já lançado sobrou: o celular devia passar ao sistema novo');
+    await a.ctx.close();
+  },
   T73_posicao_do_lancamento_no_carimbo: async function () {
     var OP = { modulo: 'OPERACAO', nome: 'Operação', url: SERVIDOR_OPERACAO, perfil: 'ADMIN', liberado: true };
     var S = novoServidor();

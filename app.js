@@ -375,7 +375,7 @@ function siglaDe(m) { return String(m.modulo || m.nome || '?').replace(/[^A-Za-z
    "não sei" e o celular fica no bloco antigo, com aviso (30/11/2026, pedido da Linha). */
 var BANCO_DO_BLOCO_DA_OPERACAO = 'operacao-campo';
 function lerFilaDaOperacao() {
-  var vazio = { ok: true, rascunho: 0, encerrado: 0, recusado: 0 };
+  var vazio = { ok: true, rascunho: 0, encerrado: 0, recusado: 0, jaLancado: 0, lista: [] };
   if (!window.indexedDB || typeof indexedDB.databases !== 'function') { E.filaOp = { ok: false }; return Promise.resolve(); }
   return indexedDB.databases().then(function (lista) {
     if (!lista.some(function (d) { return d.name === BANCO_DO_BLOCO_DA_OPERACAO; })) return vazio;
@@ -388,8 +388,17 @@ function lerFilaDaOperacao() {
         if (!db.objectStoreNames.contains('diarios')) { db.close(); return res(vazio); }
         var q = db.transaction('diarios', 'readonly').objectStore('diarios').getAll();
         q.onsuccess = function () {
-          var o = { ok: true, rascunho: 0, encerrado: 0, recusado: 0 };
-          (q.result || []).forEach(function (d) { if (d && d.estado !== 'enviado') o[d.estado === 'encerrado' ? 'encerrado' : d.estado === 'recusado' ? 'recusado' : 'rascunho']++; });
+          var o = { ok: true, rascunho: 0, encerrado: 0, recusado: 0, jaLancado: 0, lista: [] };
+          (q.result || []).forEach(function (d) {
+            if (!d || d.estado === 'enviado') return;
+            /* "Já lançado por outro" NÃO segura a troca (o diário perdeu: outra pessoa lançou a folha), mas entra na lista, para poder
+               ser descartado. Estado que a casca não conhece conta como rascunho: na dúvida, segura. */
+            var tipo = d.estado === 'encerrado' ? 'encerrado' : d.estado === 'recusado' ? 'recusado' : d.estado === 'jaLancado' ? 'jaLancado' : 'rascunho';
+            o[tipo]++;
+            var f = d.form || {}, ft = d.fotos || {};
+            o.lista.push({ id: d.id, dia: d.dia || '', equipe: String(f.prefixo || ''), estado: tipo, pessoas: (f.pessoas || []).length, codigos: (f.codigos || []).length,
+              fotos: [ft.FRENTE, ft.VERSO, d.rosto, d.ddsLista].concat(idsDoBookDaOperacao(d)).filter(Boolean).length });
+          });
           db.close(); res(o);
         };
         q.onerror = function () { db.close(); res({ ok: false }); };
@@ -397,20 +406,103 @@ function lerFilaDaOperacao() {
     });
   }).catch(function () { return { ok: false }; }).then(function (o) { if (o) E.filaOp = o; });
 }
+/* As fotos do "book" do diário: a mesma conta do `idsDoBook` do bloco (blocos/operacao/app.js), repetida aqui porque a casca não
+   carrega a tela do bloco, só o arquivo de fila. Se o bloco mudar onde guarda as fotos, mude aqui junto. */
+function idsDoBookDaOperacao(d) {
+  var f = (d.book || {}).fotos || {};
+  return Object.keys(f).map(function (k) { return f[k]; }).concat(((d.book || {}).trocadas || []).map(function (t) { return t.id; })).filter(Boolean);
+}
+/* DESCARTAR DIÁRIO (decisão 85 do Dalton, 30/11/2026). É a única coisa da casca que APAGA dado do bloco, e só apaga o diário que a
+   pessoa escolheu, depois de duas confirmações (três, se ele estava encerrado esperando envio). Usa as funções do arquivo de fila do
+   bloco (já carregado na casca) e segue o `apagarDiarioDoCelular` do bloco: as fotos saem junto, menos o rosto e a lista do DDS que
+   outra folha ainda usa. O registro do descarte fica ANTES, no celular (dia, equipe, hora, quem); o envio dele ao LOG do Núcleo
+   espera haver rota. */
+function descartarDiarioDaOperacao(id) {
+  if (typeof lerDiario !== 'function' || typeof apagarDiario !== 'function' || typeof listarDiarios !== 'function' || typeof apagarFoto !== 'function') return Promise.reject(new Error('sem acesso ao diário'));
+  var p = pessoaAtual();
+  return lerDiario(id).then(function (d) {
+    if (!d) return null;
+    return listarDiarios().then(function (todos) {
+      var outros = todos.filter(function (o) { return o.id !== d.id; });
+      var rostoEmUso = outros.some(function (o) { return o.rosto && o.rosto === d.rosto; }), ddsEmUso = outros.some(function (o) { return o.ddsLista && o.ddsLista === d.ddsLista; });
+      var fotos = [(d.fotos || {}).FRENTE, (d.fotos || {}).VERSO, rostoEmUso ? null : d.rosto, ddsEmUso ? null : d.ddsLista].concat(idsDoBookDaOperacao(d));
+      var registro = { dia: d.dia || '', equipe: String((d.form || {}).prefixo || ''), estado: d.estado, em: new Date().toISOString(), quem: p ? cascaMatricula(p.matricula) : '' };
+      return cascaLer('descartes').then(function (antes) { return cascaGravar('descartes', (antes || []).concat([registro]).slice(-50)); })
+        .then(function () { return Promise.all(fotos.map(apagarFoto)); })
+        .then(function () { return apagarDiario(d.id); })
+        .then(function () { return typeof lerConfig === 'function' ? lerConfig('aberto') : null; })
+        .then(function (aberto) { if (aberto && (aberto === d.id || aberto.id === d.id) && typeof gravarConfig === 'function') return gravarConfig('aberto', null); });
+    });
+  });
+}
+function descreverDiarioDaFila(x) {
+  var dia = /^(\d{4})-(\d{2})-(\d{2})/.exec(x.dia || ''), data = dia ? dia[3] + '/' + dia[2] + '/' + dia[1] : (x.dia || 'sem data');
+  var nome = { rascunho: 'Rascunho', encerrado: 'Encerrado, esperando envio', recusado: 'Recusado pelo servidor', jaLancado: 'Já lançado por outro' }[x.estado] || x.estado;
+  var dentro = x.pessoas + (x.pessoas === 1 ? ' pessoa' : ' pessoas') + ', ' + x.codigos + (x.codigos === 1 ? ' código' : ' códigos') + ', ' + x.fotos + (x.fotos === 1 ? ' foto' : ' fotos');
+  return data + ' · equipe ' + (x.equipe || 'sem equipe') + ' · ' + nome + ' · ' + dentro;
+}
+function painelDeDescarte(f) {
+  var ds = E.descarte || {}, lista = f.lista || [];
+  var h = '<div class="cartao" id="descarte"><div class="etiqueta">Descartar diário</div>';
+  var alvo = ds.alvo && lista.filter(function (x) { return x.id === ds.alvo; })[0];
+  if (alvo) {
+    var enc = alvo.estado === 'encerrado', passo = ds.passo || 1, ultimo = enc ? 3 : 2;
+    h += '<p>' + esc(descreverDiarioDaFila(alvo)) + '</p>';
+    if (enc && passo === 1) {
+      h += '<div class="aviso atencao">Este diário já está pronto para enviar. Envie antes: depois de enviado, ele não precisa ser descartado.</div>' +
+        '<button type="button" class="btn" data-acao="enviarBloco" data-bloco="operacao">Enviar agora</button>' +
+        '<button type="button" class="btn fantasma auto" data-acao="descartarAvancar">Descartar mesmo assim</button>';
+    } else if (passo < ultimo) {
+      h += '<div class="aviso atencao">Você perde, neste celular, tudo o que está neste diário: ' + esc(alvo.pessoas + ' pessoa(s), ' + alvo.codigos + ' código(s), ' + alvo.fotos + ' foto(s)') + '. Não volta.</div>' +
+        '<button type="button" class="btn fantasma auto" data-acao="descartarAvancar">Continuar</button>';
+    } else {
+      h += '<div class="aviso erro">Última confirmação: o diário sai deste celular agora e não dá para recuperar.</div>' +
+        '<button type="button" class="btn" data-acao="descartarAvancar">Descartar de vez</button>';
+    }
+    h += '<button type="button" class="btn secundario auto" data-acao="descartarCancelar">Cancelar</button>';
+  } else {
+    h += lista.length ? '<ul class="lista">' + lista.map(function (x) {
+      return '<li>' + esc(descreverDiarioDaFila(x)) + ' <button type="button" class="btn fantasma auto" data-acao="descartarEscolher" data-id="' + esc(x.id) + '">Descartar</button></li>';
+    }).join('') + '</ul>' : '<p>Nenhum diário neste celular.</p>';
+    if (lista.some(function (x) { return x.estado === 'encerrado'; })) h += '<button type="button" class="btn" data-acao="enviarBloco" data-bloco="operacao">Enviar agora</button>';
+    h += '<button type="button" class="btn secundario auto" data-acao="fecharDescarte">Fechar</button>';
+  }
+  return h + '</div>';
+}
+function acaoDeDescarte(a, b) {
+  if (a === 'abrirDescarte') { E.descarte = { aberto: true }; desenhar(); return true; }
+  if (a === 'fecharDescarte') { E.descarte = null; desenhar(); return true; }
+  if (a === 'descartarEscolher') { E.descarte = { aberto: true, alvo: b.getAttribute('data-id'), passo: 1 }; desenhar(); return true; }
+  if (a === 'descartarCancelar') { E.descarte = { aberto: true }; desenhar(); return true; }
+  if (a === 'descartarAvancar') {
+    var ds = E.descarte, x = ds && ds.alvo && ((E.filaOp || {}).lista || []).filter(function (y) { return y.id === ds.alvo; })[0];
+    if (!x) return true;
+    var ultimo = x.estado === 'encerrado' ? 3 : 2;
+    if ((ds.passo || 1) < ultimo) { ds.passo = (ds.passo || 1) + 1; desenhar(); return true; }
+    E.descarte = { aberto: true };
+    descartarDiarioDaOperacao(ds.alvo).then(function () { E.erro = ''; E.ok = 'Diário descartado deste celular.'; }, function () { E.ok = ''; E.erro = 'Não consegui descartar o diário. Tente de novo; se continuar, avise a administração.'; })
+      .then(lerFilaDaOperacao).then(function () { desenharSeLogado(); });
+    return true;
+  }
+  return false;
+}
 function filaDaOperacao() { var f = E.filaOp; return f && f.ok ? f.rascunho + f.encerrado + f.recusado : null; }
 function operacaoNoServidor(m) { return m.modulo === 'OPERACAO' && typeof MODO_DA_OPERACAO === 'string' && MODO_DA_OPERACAO === 'servidor' && filaDaOperacao() === 0; }
 function avisoDaFilaPresa() {
   if (typeof MODO_DA_OPERACAO !== 'string' || MODO_DA_OPERACAO !== 'servidor' || !E.filaOp) return '';
-  var f = E.filaOp, texto = '';
+  var f = E.filaOp, texto = '', pode = false;
   if (!f.ok) texto = 'Não consegui conferir se há diário da Operação neste celular esperando. Por segurança, o app continua no Diário de sempre. Feche e abra o app; se continuar assim, avise a administração.';
   else if (f.rascunho || f.encerrado || f.recusado) {
     var partes = [];
     if (f.rascunho) partes.push(f.rascunho + (f.rascunho === 1 ? ' diário ainda aberto: termine e encerre o diário' : ' diários ainda abertos: termine e encerre os diários'));
     if (f.encerrado) partes.push(f.encerrado + (f.encerrado === 1 ? ' diário encerrado esperando para enviar' : ' diários encerrados esperando para enviar') + ': abra com sinal até enviar');
     if (f.recusado) partes.push(f.recusado + (f.recusado === 1 ? ' diário recusado' : ' diários recusados') + ': avise a administração');
-    texto = 'Neste celular da Operação há ' + partes.join('; ') + '. Depois que não sobrar nenhum, o app muda sozinho para o sistema novo.';
-  }
-  return texto ? '<div class="aviso atencao" id="avisoFilaPresa">' + esc(texto) + '</div>' : '';
+    texto = 'Neste celular da Operação há ' + partes.join('; ') + '. Depois que não sobrar nenhum, o app muda sozinho para o sistema novo. Se algum for de teste ou não vale mais, dá para descartá-lo.';
+    pode = true;
+  } else if (f.jaLancado) { texto = 'Há ' + f.jaLancado + (f.jaLancado === 1 ? ' diário já lançado por outra pessoa' : ' diários já lançados por outra pessoa') + ' neste celular. Eles não atrapalham a troca; se quiser, pode descartar.'; pode = true; }
+  if (!texto) return '';
+  var base = '<div class="aviso atencao" id="avisoFilaPresa">' + esc(texto) + (pode ? '<div><button type="button" class="btn fantasma auto" data-acao="abrirDescarte">Descartar diário</button></div>' : '') + '</div>';
+  return base + (pode && E.descarte && E.descarte.aberto ? painelDeDescarte(f) : '');
 }
 /* O bloco só vale neste celular se o endereço guardado dele bate com o resumo (E.blocoUsavel, conferido na entrada e ao abrir).
    Sem isso (o módulo foi para o servidor novo e o celular nunca teve o endereço antigo, ou o bloco ainda não virou), a
@@ -1439,6 +1531,7 @@ document.addEventListener('click', function (ev) {
   if (a === 'atalho') return abrirAtalho(b.getAttribute('data-bloco'), b.getAttribute('data-atalho'));
   if (a === 'aceitarTermo') return aceitarTermo();
   if (a === 'enviarBloco') return enviarBloco(b.getAttribute('data-bloco'), 'Enviar agora');
+  if (acaoDeDescarte(a, b)) return;
   if (a === 'marcarLido') return marcarAvisoLido(b.getAttribute('data-id'));
   if (a === 'relatar') return irRelato();
   if (a === 'voltarDoRelato') { var de = E.relato && TELAS_DE_DENTRO.indexOf(E.relato.de) >= 0 && E.relato.de !== 'relato' ? E.relato.de : 'inicio'; E.relato = null; return irPara(de); }
