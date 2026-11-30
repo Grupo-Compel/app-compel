@@ -352,7 +352,8 @@ function esquecerNesteCelular() {
   delete E.pessoas[E.atual.chave]; E.atual = null; E.escolhida = null;
   // Sai também a sessão da pessoa em cada bloco. O que ela fez e ainda não subiu continua no banco do bloco: ficaria
   // esperando que ela entre de novo, e não é da casca apagar (FRONTEIRA §5.5, cuidado 2).
-  return Promise.all([gravarPessoas(), gravarAtual(), cascaEsquecerSessoes(p && p.matricula)]).then(function () { irPara('entrar', 'Seus dados saíram deste celular.'); });
+  // O registro dos descartes também é da pessoa e sai com os dados dela (Revisão → App nº 6).
+  return Promise.all([gravarPessoas(), gravarAtual(), cascaEsquecerSessoes(p && p.matricula), cascaGravar('descartes', [])]).then(function () { irPara('entrar', 'Seus dados saíram deste celular.'); });
 }
 
 /* ---------- Início: os módulos ---------- */
@@ -418,22 +419,29 @@ function idsDoBookDaOperacao(d) {
    outra folha ainda usa. O registro do descarte fica ANTES, no celular (dia, equipe, hora, quem); o envio dele ao LOG do Núcleo
    espera haver rota. */
 function descartarDiarioDaOperacao(id) {
-  if (typeof lerDiario !== 'function' || typeof apagarDiario !== 'function' || typeof listarDiarios !== 'function' || typeof apagarFoto !== 'function') return Promise.reject(new Error('sem acesso ao diário'));
+  if (['lerDiario', 'apagarDiario', 'listarDiarios', 'apagarFoto', 'lerConfig', 'gravarConfig'].some(function (n) { return typeof window[n] !== 'function'; })) return Promise.reject(new Error('sem acesso ao diário'));
   var p = pessoaAtual();
-  return lerDiario(id).then(function (d) {
-    if (!d) return null;
-    return listarDiarios().then(function (todos) {
-      var outros = todos.filter(function (o) { return o.id !== d.id; });
-      var rostoEmUso = outros.some(function (o) { return o.rosto && o.rosto === d.rosto; }), ddsEmUso = outros.some(function (o) { return o.ddsLista && o.ddsLista === d.ddsLista; });
-      var fotos = [(d.fotos || {}).FRENTE, (d.fotos || {}).VERSO, rostoEmUso ? null : d.rosto, ddsEmUso ? null : d.ddsLista].concat(idsDoBookDaOperacao(d));
-      var registro = { dia: d.dia || '', equipe: String((d.form || {}).prefixo || ''), estado: d.estado, em: new Date().toISOString(), quem: p ? cascaMatricula(p.matricula) : '' };
-      return cascaLer('descartes').then(function (antes) { return cascaGravar('descartes', (antes || []).concat([registro]).slice(-50)); })
-        .then(function () { return Promise.all(fotos.map(apagarFoto)); })
-        .then(function () { return apagarDiario(d.id); })
-        .then(function () { return typeof lerConfig === 'function' ? lerConfig('aberto') : null; })
-        .then(function (aberto) { if (aberto && (aberto === d.id || aberto.id === d.id) && typeof gravarConfig === 'function') return gravarConfig('aberto', null); });
+  /* Dentro da MESMA trava do envio (cascaEnviar): o envio regrava o diário que está mandando, e um descarte no meio o faria voltar
+     como encerrado e sem fotos, preso para sempre (Revisão → App nº 6, médio 1). Com o envio andando, o descarte espera. */
+  return cascaComTrava('app-compel-enviar-operacao', function () {
+    return lerDiario(id).then(function (d) {
+      if (!d) return { feito: false };
+      return listarDiarios().then(function (todos) {
+        var outros = todos.filter(function (o) { return o.id !== d.id; });
+        var rostoEmUso = outros.some(function (o) { return o.rosto && o.rosto === d.rosto; }), ddsEmUso = outros.some(function (o) { return o.ddsLista && o.ddsLista === d.ddsLista; });
+        var fotos = [(d.fotos || {}).FRENTE, (d.fotos || {}).VERSO, rostoEmUso ? null : d.rosto, ddsEmUso ? null : d.ddsLista].concat(idsDoBookDaOperacao(d));
+        var registro = { dia: d.dia || '', equipe: String((d.form || {}).prefixo || ''), estado: d.estado, em: new Date().toISOString(), quem: p ? cascaMatricula(p.matricula) : '' };
+        /* O DIÁRIO SAI PRIMEIRO, e as fotos depois: se algo falhar no meio, sobra foto órfã (erro seguro), nunca diário sem as fotos.
+           O registro vai logo depois do diário, uma vez só: uma nova tentativa já não acha o diário e não grava outro. */
+        return apagarDiario(d.id)
+          .then(function () { return cascaLer('descartes').then(function (antes) { return cascaGravar('descartes', (antes || []).concat([registro]).slice(-50)); }); })
+          .then(function () { return Promise.all(fotos.map(function (f) { return Promise.resolve(apagarFoto(f)).catch(function () { }); })); })
+          .then(function () { return lerConfig('aberto'); })
+          .then(function (aberto) { if (aberto && (aberto === d.id || aberto.id === d.id)) return gravarConfig('aberto', null); })
+          .then(function () { return { feito: true }; });
+      });
     });
-  });
+  }).then(function (r) { if (r && r.ocupado) throw new Error('envio em andamento'); return r; });
 }
 function descreverDiarioDaFila(x) {
   var dia = /^(\d{4})-(\d{2})-(\d{2})/.exec(x.dia || ''), data = dia ? dia[3] + '/' + dia[2] + '/' + dia[1] : (x.dia || 'sem data');
@@ -445,42 +453,56 @@ function painelDeDescarte(f) {
   var ds = E.descarte || {}, lista = f.lista || [];
   var h = '<div class="cartao" id="descarte"><div class="etiqueta">Descartar diário</div>';
   var alvo = ds.alvo && lista.filter(function (x) { return x.id === ds.alvo; })[0];
+  var cancelar = '<button type="button" class="btn secundario auto" data-acao="descartarCancelar">Cancelar</button>';
   if (alvo) {
     var enc = alvo.estado === 'encerrado', passo = ds.passo || 1, ultimo = enc ? 3 : 2;
     h += '<p>' + esc(descreverDiarioDaFila(alvo)) + '</p>';
+    /* Cada passo tem a sua própria ação e o botão final fica em outro lugar da tela (Revisão → App nº 6, grave): dois toques no
+       mesmo ponto não podem atravessar duas confirmações. */
     if (enc && passo === 1) {
       h += '<div class="aviso atencao">Este diário já está pronto para enviar. Envie antes: depois de enviado, ele não precisa ser descartado.</div>' +
         '<button type="button" class="btn" data-acao="enviarBloco" data-bloco="operacao">Enviar agora</button>' +
-        '<button type="button" class="btn fantasma auto" data-acao="descartarAvancar">Descartar mesmo assim</button>';
+        '<button type="button" class="btn fantasma auto" data-acao="descartarPasso2">Descartar mesmo assim</button>' + cancelar;
     } else if (passo < ultimo) {
       h += '<div class="aviso atencao">Você perde, neste celular, tudo o que está neste diário: ' + esc(alvo.pessoas + ' pessoa(s), ' + alvo.codigos + ' código(s), ' + alvo.fotos + ' foto(s)') + '. Não volta.</div>' +
-        '<button type="button" class="btn fantasma auto" data-acao="descartarAvancar">Continuar</button>';
+        '<button type="button" class="btn fantasma auto" data-acao="' + (passo === 1 ? 'descartarPasso2' : 'descartarPasso3') + '">Continuar</button>' + cancelar;
     } else {
       h += '<div class="aviso erro">Última confirmação: o diário sai deste celular agora e não dá para recuperar.</div>' +
-        '<button type="button" class="btn" data-acao="descartarAvancar">Descartar de vez</button>';
+        cancelar + '<button type="button" class="btn" data-acao="descartarDeVez">Descartar de vez</button>';
     }
-    h += '<button type="button" class="btn secundario auto" data-acao="descartarCancelar">Cancelar</button>';
   } else {
     h += lista.length ? '<ul class="lista">' + lista.map(function (x) {
       return '<li>' + esc(descreverDiarioDaFila(x)) + ' <button type="button" class="btn fantasma auto" data-acao="descartarEscolher" data-id="' + esc(x.id) + '">Descartar</button></li>';
     }).join('') + '</ul>' : '<p>Nenhum diário neste celular.</p>';
     if (lista.some(function (x) { return x.estado === 'encerrado'; })) h += '<button type="button" class="btn" data-acao="enviarBloco" data-bloco="operacao">Enviar agora</button>';
+    if (ds.mensagem) h += '<div class="aviso atencao">' + esc(ds.mensagem) + '</div>';
     h += '<button type="button" class="btn secundario auto" data-acao="fecharDescarte">Fechar</button>';
   }
   return h + '</div>';
 }
+var ESPERA_ENTRE_PASSOS_DO_DESCARTE_MS = 600;
 function acaoDeDescarte(a, b) {
   if (a === 'abrirDescarte') { E.descarte = { aberto: true }; desenhar(); return true; }
   if (a === 'fecharDescarte') { E.descarte = null; desenhar(); return true; }
-  if (a === 'descartarEscolher') { E.descarte = { aberto: true, alvo: b.getAttribute('data-id'), passo: 1 }; desenhar(); return true; }
+  if (a === 'descartarEscolher') {
+    var esc1 = ((E.filaOp || {}).lista || []).filter(function (y) { return y.id === b.getAttribute('data-id'); })[0];
+    E.descarte = esc1 ? { aberto: true, alvo: esc1.id, passo: 1, estado: esc1.estado, desde: Date.now() } : { aberto: true }; desenhar(); return true;
+  }
   if (a === 'descartarCancelar') { E.descarte = { aberto: true }; desenhar(); return true; }
-  if (a === 'descartarAvancar') {
+  if (a === 'descartarPasso2' || a === 'descartarPasso3' || a === 'descartarDeVez') {
     var ds = E.descarte, x = ds && ds.alvo && ((E.filaOp || {}).lista || []).filter(function (y) { return y.id === ds.alvo; })[0];
     if (!x) return true;
-    var ultimo = x.estado === 'encerrado' ? 3 : 2;
-    if ((ds.passo || 1) < ultimo) { ds.passo = (ds.passo || 1) + 1; desenhar(); return true; }
+    // O diário mudou de estado entre os passos (um rascunho que foi encerrado): recomeça, com os passos do estado novo.
+    if (x.estado !== ds.estado) { E.descarte = { aberto: true, mensagem: 'O diário mudou enquanto você confirmava. Escolha de novo.' }; desenhar(); return true; }
+    // Toque duplo: cada passo só aceita toque depois de uma pausa, e só a ação do passo em que a tela está.
+    if (Date.now() - (ds.desde || 0) < ESPERA_ENTRE_PASSOS_DO_DESCARTE_MS) return true;
+    var ultimo = x.estado === 'encerrado' ? 3 : 2, passo = ds.passo || 1;
+    var certa = (a === 'descartarPasso2' && passo === 1) || (a === 'descartarPasso3' && passo === 2 && ultimo === 3) || (a === 'descartarDeVez' && passo === ultimo);
+    if (!certa) return true;
+    if (a !== 'descartarDeVez') { ds.passo = passo + 1; ds.desde = Date.now(); desenhar(); return true; }
     E.descarte = { aberto: true };
-    descartarDiarioDaOperacao(ds.alvo).then(function () { E.erro = ''; E.ok = 'Diário descartado deste celular.'; }, function () { E.ok = ''; E.erro = 'Não consegui descartar o diário. Tente de novo; se continuar, avise a administração.'; })
+    descartarDiarioDaOperacao(ds.alvo).then(function (r) { E.erro = ''; E.ok = r && r.feito ? 'Diário descartado deste celular.' : ''; }, function (e) {
+      E.ok = ''; E.erro = e && e.message === 'envio em andamento' ? 'O envio está andando agora. Espere terminar e tente de novo.' : 'Não consegui descartar o diário. Tente de novo; se continuar, avise a administração.'; })
       .then(lerFilaDaOperacao).then(function () { desenharSeLogado(); });
     return true;
   }

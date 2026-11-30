@@ -1565,9 +1565,10 @@ var TESTES = {
     await p.click('[data-acao="descartarCancelar"]');
     afirmar((await nosDiarios()).indexOf('d-rasc') >= 0, 'cancelar não pode apagar nada');
     // Passo 2: a segunda confirmação apaga SÓ o escolhido, as fotos dele, e a foto que outra folha usa fica.
-    await p.click('[data-acao="descartarEscolher"][data-id="d-rasc"]'); await p.click('[data-acao="descartarAvancar"]');
+    var pausa = function () { return p.waitForTimeout(700); };   // cada passo só aceita toque depois de uma pausa (toque duplo)
+    await p.click('[data-acao="descartarEscolher"][data-id="d-rasc"]'); await pausa(); await p.click('[data-acao="descartarPasso2"]');
     afirmar((await nosDiarios()).indexOf('d-rasc') >= 0, 'depois do primeiro "continuar" o diário ainda existe');
-    await p.click('[data-acao="descartarAvancar"]');
+    await pausa(); await p.click('[data-acao="descartarDeVez"]');
     for (var i = 0; i < 30 && (await nosDiarios()).indexOf('d-rasc') >= 0; i++) await p.waitForTimeout(100);
     afirmar(JSON.stringify(await nosDiarios()) === JSON.stringify(['d-enc', 'd-ja']), 'só o escolhido devia sair: ' + JSON.stringify(await nosDiarios()));
     afirmar(JSON.stringify(await nasFotos()) === JSON.stringify(['f-outra', 'f-rosto']), 'a foto dele sai, a que outra folha usa fica: ' + JSON.stringify(await nasFotos()));
@@ -1575,14 +1576,63 @@ var TESTES = {
     afirmar(reg && reg.length === 1 && reg[0].dia === '2026-11-29' && reg[0].equipe === 'CPL-TST-A1' && reg[0].estado === 'rascunho' && reg[0].em && reg[0].quem === '99901', 'devia ficar o registro do descarte (dia, equipe, hora, quem): ' + JSON.stringify(reg));
     // Encerrado esperando envio: aparece o "Enviar agora" e o descarte pede um passo a mais.
     afirmar(!!(await p.$('#descarte [data-acao="enviarBloco"]')), 'o encerrado devia oferecer "Enviar agora" antes de descartar');
-    await p.click('[data-acao="descartarEscolher"][data-id="d-enc"]'); await p.click('[data-acao="descartarAvancar"]'); await p.click('[data-acao="descartarAvancar"]');
+    await p.click('[data-acao="descartarEscolher"][data-id="d-enc"]'); await pausa(); await p.click('[data-acao="descartarPasso2"]'); await pausa(); await p.click('[data-acao="descartarPasso3"]');
     afirmar((await nosDiarios()).indexOf('d-enc') >= 0, 'o encerrado não sai com duas confirmações só');
-    await p.click('[data-acao="descartarAvancar"]');
+    await pausa(); await p.click('[data-acao="descartarDeVez"]');
     for (var j = 0; j < 30 && (await nosDiarios()).indexOf('d-enc') >= 0; j++) await p.waitForTimeout(100);
     afirmar(JSON.stringify(await nosDiarios()) === JSON.stringify(['d-ja']), 'com a terceira confirmação o encerrado sai: ' + JSON.stringify(await nosDiarios()));
     // O "já lançado por outro" não segura a troca: sobrou só ele, e o celular passa ao sistema novo.
     await p.waitForFunction(function () { return !!document.querySelector('#modulos .n-modulo[data-i="0"]'); }, null, { timeout: 15000 });
     afirmar(!(await p.$('#atalhos [data-atalho="diario"]')), 'só o já lançado sobrou: o celular devia passar ao sistema novo');
+    await a.ctx.close();
+  },
+  /* O descarte contra toque duplo, envio andando e falha no meio (Revisão → App nº 6, 30/11/2026). */
+  T78_descartar_diario_resiste_a_toque_duplo_e_a_envio_andando: async function () {
+    var OP = { modulo: 'OPERACAO', nome: 'Operação', url: 'https://modulo.teste.invalid/operacao/entrar', perfil: 'ENCARREGADO', liberado: true };
+    var x = loginComAna({ modulos: [OP] }), a = await abrir(x.L, { modoOperacao: 'servidor' }), p = a.page;
+    await p.evaluate(function (u) { return cascaGravar('enderecos', { OPERACAO: u }); }, SERVIDOR_OPERACAO);
+    await p.evaluate(function () {
+      function d(id, estado, extra) { return Object.assign({ id: id, dia: '2026-11-29', estado: estado, form: { prefixo: 'CPL-TST-A1', pessoas: [{}], codigos: [{}] }, fotos: {} }, extra || {}); }
+      return Promise.all([guardarFoto({ id: 'g1', blob: null }), guardarFoto({ id: 'g2', blob: null })]).then(function () {
+        return Promise.all([guardarDiario(d('d-a', 'rascunho', { fotos: { FRENTE: 'g1', VERSO: 'g2' } })), guardarDiario(d('d-b', 'rascunho')), guardarDiario(d('d-c', 'encerrado'))]);
+      });
+    });
+    await p.reload(); await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
+    function nosDiarios() { return p.evaluate(function () { return listarDiarios().then(function (l) { return l.map(function (d) { return d.id; }).sort(); }); }); }
+    await p.click('[data-acao="abrirDescarte"]');
+    // 1. Toque duplo: dois cliques seguidos no "Continuar" não passam por duas confirmações.
+    await p.click('[data-acao="descartarEscolher"][data-id="d-b"]'); await p.waitForTimeout(700);
+    await p.evaluate(function () { var b = document.querySelector('[data-acao="descartarPasso2"]'); b.click(); b.click(); document.querySelector('[data-acao="descartarDeVez"]') && document.querySelector('[data-acao="descartarDeVez"]').click(); });
+    await p.waitForTimeout(300);
+    afirmar((await nosDiarios()).indexOf('d-b') >= 0, 'toque duplo: o diário não podia sair antes da última confirmação');
+    afirmar(!!(await p.$('[data-acao="descartarDeVez"]')), 'toque duplo: a tela devia estar na última confirmação');
+    // O botão final fica em outro lugar: o primeiro botão do passo 1 ("Continuar") e o final não ocupam o mesmo ponto de toque.
+    await p.waitForTimeout(700); await p.click('[data-acao="descartarCancelar"]');
+    afirmar((await nosDiarios()).indexOf('d-b') >= 0, 'cancelar na última confirmação não apaga');
+    // 2. Envio andando: o descarte espera a trava do envio e nada é apagado.
+    await p.evaluate(function () { window.__soltar = null; navigator.locks.request('app-compel-enviar-operacao', function () { return new Promise(function (ok) { window.__soltar = ok; }); }); });
+    await p.waitForFunction(function () { return !!window.__soltar; });
+    await p.click('[data-acao="descartarEscolher"][data-id="d-a"]'); await p.waitForTimeout(700); await p.click('[data-acao="descartarPasso2"]'); await p.waitForTimeout(700); await p.click('[data-acao="descartarDeVez"]');
+    await p.waitForFunction(function () { return /envio está andando/i.test(document.body.textContent); }, null, { timeout: 10000 });
+    afirmar((await nosDiarios()).indexOf('d-a') >= 0, 'com o envio andando, o diário não pode ser apagado');
+    await p.evaluate(function () { window.__soltar(); });
+    // 3. Diário mudou de estado no meio dos passos: recomeça.
+    await p.click('[data-acao="abrirDescarte"]').catch(function () { });
+    await p.click('[data-acao="descartarEscolher"][data-id="d-b"]'); await p.waitForTimeout(700);
+    await p.evaluate(function () { return lerDiario('d-b').then(function (d) { d.estado = 'encerrado'; return guardarDiario(d); }).then(function () { return lerFilaDaOperacao(); }); });
+    await p.click('[data-acao="descartarPasso2"]');
+    afirmar(/mudou enquanto/i.test(await p.textContent('#descarte')), 'estado mudou entre os passos: a tela devia recomeçar');
+    // 4. Foto que falha no meio: o diário já saiu primeiro; sobra foto órfã, nunca diário pela metade.
+    await p.evaluate(function () { window.__apagarFotoOriginal = apagarFoto; apagarFoto = function (id) { return id === 'g2' ? Promise.reject(new Error('falhou')) : window.__apagarFotoOriginal(id); }; });
+    await p.click('[data-acao="descartarEscolher"][data-id="d-a"]'); await p.waitForTimeout(700); await p.click('[data-acao="descartarPasso2"]'); await p.waitForTimeout(700); await p.click('[data-acao="descartarDeVez"]');
+    for (var i = 0; i < 30 && (await nosDiarios()).indexOf('d-a') >= 0; i++) await p.waitForTimeout(100);
+    afirmar((await nosDiarios()).indexOf('d-a') < 0, 'a falha numa foto não pode deixar o diário vivo: ' + JSON.stringify(await nosDiarios()));
+    var reg = await p.evaluate(function () { return cascaLer('descartes'); });
+    afirmar(reg && reg.length === 1, 'um descarte, um registro (' + JSON.stringify(reg) + ')');
+    // 5. "Tirar meus dados deste celular" leva o registro junto.
+    await p.evaluate(function () { return esquecerNesteCelular(); });
+    await p.waitForTimeout(300);
+    afirmar(((await p.evaluate(function () { return cascaLer('descartes'); })) || []).length === 0, 'tirar os dados do celular devia limpar o registro dos descartes');
     await a.ctx.close();
   },
   T73_posicao_do_lancamento_no_carimbo: async function () {
