@@ -130,9 +130,16 @@ function pontoAmbiguo(txt) {
   var partes = t.split('.');
   return partes.length > 2 || partes[partes.length - 1].length > 2;
 }
+/* Vírgula também: "1,234,56" virava 1,23 sem aviso (só a primeira vírgula virava decimal). Mais de uma vírgula, ou mais de 2 dígitos
+   depois dela, não é centavo de ninguém. */
+function virgulaAmbigua(txt) {
+  var t = String(txt || '').replace(/[^\d.,]/g, '');
+  var partes = t.split(',');
+  return partes.length > 2 || (partes.length === 2 && partes[1].length > 2);
+}
 function lerValor(txt) {
   var t = String(txt || '').replace(/[^\d.,]/g, '');
-  if (!t || pontoAmbiguo(txt)) return 0;
+  if (!t || pontoAmbiguo(txt) || virgulaAmbigua(txt)) return 0;
   if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.');
   var n = parseFloat(t);
   return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
@@ -142,6 +149,7 @@ function lerValor(txt) {
 function oQueFalta() {
   if (!F.fotos.length) return 'Falta a foto do cupom, da nota ou do recibo.';
   if (pontoAmbiguo(F.valor)) return 'Use vírgula para os centavos (exemplo: 1500,00).';
+  if (virgulaAmbigua(F.valor)) return 'Use vírgula só uma vez, com até 2 dígitos depois dela (exemplo: 1500,00).';
   if (!lerValor(F.valor)) return 'Falta o valor.';
   if (!String(F.fornecedor).trim()) return 'Falta dizer onde foi a despesa.';
   if (!F.idClassificacao) return 'Falta escolher o tipo de gasto.';
