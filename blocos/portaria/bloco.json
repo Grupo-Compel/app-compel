@@ -1,0 +1,13 @@
+{
+  "nome": "Portaria",
+  "dono": "Frota (dados e rota); App (tela do celular)",
+  "especie": "celular",
+  "quemVe": ["VIGIA", "VIGILANTE_ORGANICO"],
+  "servidor": "PORTARIA",
+  "versao": "0.1.0",
+  "entrada": "index.html",
+  "arquivos": ["index.html", "tela.js", "envio.js"],
+  "cache": "portaria-bloco-",
+  "envia": { "etiqueta": "enviar-portaria", "app": "portaria", "script": "envio.js" },
+  "atalhos": [{ "id": "movimento", "nome": "Entrada e saída de veículos", "icone": "🚗", "perfis": ["VIGIA", "VIGILANTE_ORGANICO"] }]
+}
