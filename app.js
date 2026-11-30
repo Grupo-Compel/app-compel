@@ -144,7 +144,7 @@ function guardarEntrada(chave, r, senha) {
     E.atual = { chave: chave, dia: diaNoFuso(new Date(), fusoDe(p)) };
     // O endereço de cada módulo fica guardado para a fila dos blocos, que envia sem a pessoa na tela e sem sinal na
     // hora de guardar. Ele chegou com a senha conferida, e é conferido de novo pelo resumo antes de cada envio.
-    return Promise.all([gravarPessoas(), gravarAtual(), cascaGuardarEnderecos(p.modulos)]);
+    return Promise.all([gravarPessoas(), gravarAtual(), cascaGuardarEnderecos(p.modulos)]).then(lerBlocosUsaveis);
   });
 }
 
@@ -412,7 +412,26 @@ function avisoDaFilaPresa() {
   }
   return texto ? '<div class="aviso atencao" id="avisoFilaPresa">' + esc(texto) + '</div>' : '';
 }
-function telaDoCelular(m) { if (operacaoNoServidor(m)) return null; var b = cascaBlocoDoModulo(m.modulo); return b && b.entrada ? b : null; }
+/* O bloco só vale neste celular se o endereço guardado dele bate com o resumo (E.blocoUsavel, conferido na entrada e ao abrir).
+   Sem isso (o módulo foi para o servidor novo e o celular nunca teve o endereço antigo, ou o bloco ainda não virou), a
+   tela do celular some e o cartão abre o sistema, com o token. Enquanto ainda não conferiu, vale como antes. */
+E.blocoUsavel = {};
+var seqBlocosUsaveis = 0;
+function lerBlocosUsaveis() {
+  /* Duas conferências podem andar juntas (ao abrir e na entrada): só a mais nova grava, senão a velha, que viu o celular
+     sem endereço, apagaria o que a nova acabou de achar. Sem endereço guardado = ainda não sei (continua como antes); só
+     "o endereço guardado não bate com o resumo" esconde o bloco. */
+  var minha = ++seqBlocosUsaveis, antes = JSON.stringify(E.blocoUsavel);
+  return Promise.all(cascaBlocos().filter(function (b) { return b.servidor && b.resumo; }).map(function (b) {
+    return cascaServidorDe(b).then(function (r) { if (minha === seqBlocosUsaveis) { if (r && r.ok) E.blocoUsavel[b.id] = true; else if (r && r.enderecoMudou) E.blocoUsavel[b.id] = false; else delete E.blocoUsavel[b.id]; } }, function () { });
+  })).then(function () { if (minha === seqBlocosUsaveis && JSON.stringify(E.blocoUsavel) !== antes) desenharSeLogado(); });   // só redesenha se algo mudou: um redesenho à toa engole o toque da pessoa
+}
+function telaDoCelular(m) {
+  if (operacaoNoServidor(m)) return null;
+  var b = cascaBlocoDoModulo(m.modulo);
+  if (!b || !b.entrada) return null;
+  return E.blocoUsavel[b.id] === false ? null : b;
+}
 /* O CARTÃO DE BAIXO ABRE O QUÊ (casca 1.11, 27/10/2026). Num bloco das duas espécies que tem acesso rápido, a tela do
    celular já está nos botões de cima: o cartão de "Sistemas completos" é o sistema inteiro, o do Google, que é o que o
    Dalton chamou de "módulo completo". Sem acesso rápido, o cartão continua abrindo a tela do celular, como antes. */
@@ -992,7 +1011,8 @@ function telaPerfil() {
    com o resumo publicado e se o bloco ficou guardado para abrir sem sinal. O endereço nunca aparece: só "confere". */
 function lerSaude() {
   var p = pessoaAtual(); if (!p) return Promise.resolve();
-  var vistos = {}, blocos = (p.modulos || []).map(telaDoCelular).filter(function (b) { if (!b || vistos[b.id]) return false; return (vistos[b.id] = true); });
+  /* O quadro lista o bloco mesmo escondido (endereço que não bate): é aqui que a administração vê "mudou". */
+  var vistos = {}, blocos = (p.modulos || []).map(function (m) { if (operacaoNoServidor(m)) return null; var b = cascaBlocoDoModulo(m.modulo); return b && b.entrada ? b : null; }).filter(function (b) { if (!b || vistos[b.id]) return false; return (vistos[b.id] = true); });
   return Promise.all([cascaLer('instalacao').catch(function () { return null; })].concat(blocos.map(function (b) {
     // Bloco sem servidor (só do celular, sem fila nem conversa) não tem o que conferir: não aparece "mudou" à toa.
     var servidor = (b.envia || b.posta) ? cascaServidorDe(b).then(function (r) { return r.ok ? 'confere' : r.semEndereco ? 'ainda não chegou' : 'mudou'; }, function () { return 'não deu para conferir'; }) : Promise.resolve('');
@@ -1487,7 +1507,7 @@ function iniciar() {
     perguntarSePedeMatricula();
     // O "!" da faixa das telas dos blocos chega aqui por #relatar (04/11/2026).
     if (location.hash === '#relatar') { try { history.replaceState(null, '', location.pathname); } catch (e) { } if (E.atual && E.relatoLigado) irRelato(); }
-    return carregarEnvioDosBlocos().then(lerEnvio).then(function () { return enviarOQueEspera('ao abrir'); });
+    return carregarEnvioDosBlocos().then(lerEnvio).then(lerBlocosUsaveis).then(function () { return enviarOQueEspera('ao abrir'); });
   }, function () {
     $('corpo').innerHTML = '<div class="conteudo"><div class="aviso erro">Este navegador não deixou o app guardar dados (modo anônimo?). Abra o app instalado ou o navegador normal.</div></div>';
   });

@@ -51,6 +51,8 @@ function prepararSite() {
   // O bloco da Operação (T46) fala com um servidor imitado: na cópia, o resumo é o do endereço inventado. O arquivo do
   // repositório, com o resumo do servidor de verdade, não muda.
   fs.writeFileSync(path.join(raiz, 'blocos', 'operacao', 'servidor.sha256'), crypto.createHash('sha256').update(SERVIDOR_OPERACAO).digest('hex') + '\n');
+  // O bloco do Suporte (T63) fala com um servidor imitado: o resumo, na cópia, é o do endereço inventado do teste.
+  fs.writeFileSync(path.join(raiz, 'blocos', 'suporte', 'servidor.sha256'), crypto.createHash('sha256').update(SERVIDOR_OUTRO).digest('hex') + '\n');
   // Um segundo bloco, só do celular e sem envio, para o exemplo abrir com contexto (FRONTEIRA §5.4; T38). É a forma do
   // checklist da Segurança aberto pelo diário da Operação, sem o que é de cada um.
   var outro = path.join(raiz, 'blocos', 'outro'); fs.mkdirSync(outro, { recursive: true });
@@ -338,6 +340,13 @@ async function entrarNoExemplo(a, x) {
   await a.page.click('#modulos .n-modulo[data-i="5"]');
   await a.page.waitForURL(/\/blocos\/exemplo\/index\.html$/);
   await a.page.waitForSelector('#anotar');
+}
+/* Para os testes do endereço que não bate: com o endereço guardado que o resumo não reconhece, o cartão NÃO abre mais o bloco (a
+   tela some e o cartão abre o sistema, 30/11/2026). A trava que impede o envio continua valendo se alguém abrir a página do bloco
+   direto, e é isso que estes testes provam: então entram pela página, sem passar pelo cartão. */
+async function entrarNoExemploPelaPagina(a, x) {
+  await entrarCpf(a.page, x.cpf, 'senha-da-ana'); await esperarTexto(a.page, 'Olá, Ana');
+  await a.page.goto(base + '/blocos/exemplo/index.html'); await a.page.waitForSelector('#anotar');
 }
 async function anotar(a, txt) {
   await a.page.fill('#texto', txt); await a.page.click('#anotar');
@@ -718,7 +727,7 @@ var TESTES = {
   T23_o_endereco_que_nao_bate_e_recusado_e_avisado_uma_vez: async function () {
     // O login devolve outro endereço para o módulo: uma "Nova implantação" por engano (carta nº 6 da Operação).
     var S = novoServidor(), x = anaComExemplo(SERVIDOR_OUTRO), a = await abrir(x.L, { servidor: S });
-    await entrarNoExemplo(a, x);
+    await entrarNoExemploPelaPagina(a, x);
     await anotar(a, 'primeiro'); await anotar(a, 'segundo');
     await a.page.click('#voltar'); await esperarTexto(a.page, 'Seus sistemas');
     await a.page.waitForTimeout(500);
@@ -1006,7 +1015,7 @@ var TESTES = {
   },
   T37_sessao_nova_confere_o_endereco_e_o_termo_antes_do_token: async function () {
     var S = novoServidor(), x = anaComExemplo(SERVIDOR_OUTRO), a = await abrir(x.L, { servidor: S });
-    await entrarNoExemplo(a, x);
+    await entrarNoExemploPelaPagina(a, x);
     var r = await a.page.evaluate(function () { return Casca.sessaoNova(); });
     afirmar(r.ok === false && r.enderecoMudou === true, 'com o endereço que não bate, o sessaoNova devia recusar: ' + JSON.stringify(r));
     afirmar(!x.L.pedidos.some(function (p) { return p.acao === 'token'; }), 'com o endereço errado, nenhum token devia ser pedido');
@@ -1244,7 +1253,7 @@ var TESTES = {
     afirmar(JSON.stringify(q[0]).indexOf(x.cpf) < 0 && JSON.stringify(q[0]).indexOf('sess-') < 0 && q[0].sessao === undefined, 'o postar não leva CPF nem sessão');
     await a.ctx.close();
     var T = novoServidor(), y = anaComExemplo(SERVIDOR_OUTRO), b = await abrir(y.L, { servidor: T });
-    await entrarNoExemplo(b, y);
+    await entrarNoExemploPelaPagina(b, y);
     var e = await b.page.evaluate(function () { return Casca.postar({ acao: 'ligar', codigo: '123456' }).then(function () { return 'foi'; }, function (x) { return x; }); });
     afirmar(e && e.servidorRecusado && e.msg && T.noOutro.length === 0 && T.pedidos.length === 0, 'com o endereço que não bate, nada podia sair: ' + JSON.stringify(e) + ' / ' + T.noOutro.length);
     await b.ctx.close();
@@ -1437,8 +1446,9 @@ var TESTES = {
   T74_o_interruptor_da_operacao: async function () {
     var padrao = fs.readFileSync(path.join(RAIZ, 'config/modo.js'), 'utf8');
     afirmar(/var MODO_DA_OPERACAO = 'servidor';/.test(padrao), 'o padrão do repositório tem de ser servidor (versão da virada)');
+    // No modo de hoje o login devolve o endereço que o resumo do bloco reconhece; no modo servidor, o endereço do sistema novo.
     var OP = { modulo: 'OPERACAO', nome: 'Operação', url: 'https://modulo.teste.invalid/operacao/entrar', perfil: 'ENCARREGADO', liberado: true };
-    var x = loginComAna({ modulos: [OP] }), a = await abrir(x.L), p = a.page;
+    var x = loginComAna({ modulos: [Object.assign({}, OP, { url: SERVIDOR_OPERACAO })] }), a = await abrir(x.L), p = a.page;
     await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
     afirmar(!!(await p.$('#atalhos [data-atalho="diario"]')), 'no modo de hoje o encarregado tem o Diário da equipe no acesso rápido');
     afirmar(!(await p.$('#modulos .n-modulo')), 'no modo de hoje o encarregado não tem cartão de sistema completo');
@@ -1461,6 +1471,8 @@ var TESTES = {
   T75_fila_presa_da_operacao_segura_a_troca: async function () {
     var OP = { modulo: 'OPERACAO', nome: 'Operação', url: 'https://modulo.teste.invalid/operacao/entrar', perfil: 'ENCARREGADO', liberado: true };
     var x = loginComAna({ modulos: [OP] }), a = await abrir(x.L, { modoOperacao: 'servidor' }), p = a.page;
+    // O celular que já entrou antes tem guardado o endereço antigo, que o resumo do bloco reconhece; o login novo traz outro.
+    await p.evaluate(function (u) { return cascaGravar('enderecos', { OPERACAO: u }); }, SERVIDOR_OPERACAO);
     function mexerNaFila(acao, estado) {
       return p.evaluate(function (par) { var acao = par[0], estado = par[1];
         return new Promise(function (ok) {
@@ -1491,11 +1503,36 @@ var TESTES = {
     await a.ctx.close();
     // Fila que não dá para ler: na dúvida, fica no bloco antigo e avisa.
     var y = loginComAna({ modulos: [OP] }), b = await abrir(y.L, { modoOperacao: 'servidor' }), q = b.page;
+    await q.evaluate(function (u) { return cascaGravar('enderecos', { OPERACAO: u }); }, SERVIDOR_OPERACAO);
     await b.ctx.addInitScript(function () { indexedDB.databases = function () { return Promise.reject(new Error('sem leitura')); }; });
     await q.reload(); await q.waitForSelector('#cpf');
     await entrarCpf(q, formatado(y.cpf), 'senha-da-ana'); await esperarTexto(q, 'Olá, Ana');
     afirmar(!!(await q.$('#atalhos [data-atalho="diario"]')) && !(await q.$('#modulos .n-modulo[data-i="0"]')), 'fila ilegível: o celular fica no bloco antigo');
     afirmar(/Não consegui conferir/.test(await q.textContent('#corpo')), 'fila ilegível: a pessoa é avisada');
+    await b.ctx.close();
+  },
+  /* A regra geral por bloco (30/11/2026, pedido da Linha; versão 1.29.3): o endereço do login pode ir para o servidor novo antes
+     de o bloco ir. (a) Celular que já tinha o endereço antigo: ele FICA guardado, o bloco continua abrindo e mandando para o
+     servidor de sempre, e a fila não fica presa. (b) Celular que nunca entrou: não há endereço que o bloco reconheça; a tela do
+     bloco some e o cartão abre o sistema (sem "funciona sem sinal"); a aba Dúvidas também some. */
+  T76_endereco_novo_do_login_nao_derruba_o_bloco: async function () {
+    var S = novoServidor(), x = anaComExemplo(SERVIDOR_OUTRO), a = await abrir(x.L, { servidor: S });
+    await a.page.evaluate(function (u) { return cascaGravar('enderecos', { EXEMPLO: u }); }, SERVIDOR_EXEMPLO);
+    await entrarNoExemplo(a, x);
+    await anotar(a, 'com o endereço antigo guardado');
+    for (var i = 0; i < 50 && !S.pedidos.length; i++) await a.page.waitForTimeout(100);
+    afirmar(S.pedidos.length === 1 && S.noOutro.length === 0, 'celular que já entrou: o registro devia ir ao servidor de sempre e nada ao novo (' + S.pedidos.length + '/' + S.noOutro.length + ')');
+    var guardado = await a.page.evaluate(function () { return cascaLer('enderecos').then(function (e) { return e.EXEMPLO; }); });
+    afirmar(guardado === SERVIDOR_EXEMPLO, 'o endereço antigo devia continuar guardado; ficou ' + guardado);
+    await a.ctx.close();
+    var SUP = { modulo: 'SUPORTE', nome: 'Dúvidas', url: 'https://suporte.teste.invalid/novo', perfil: 'COLABORADOR', liberado: true };
+    var y = loginComAna({ modulos: MODULOS_DA_ANA.concat([Object.assign({}, MODULO_EXEMPLO, { url: SERVIDOR_OUTRO }), SUP]) });
+    var b = await abrir(y.L), q = b.page;
+    await entrarCpf(q, y.cpf, 'senha-da-ana'); await esperarTexto(q, 'Olá, Ana');
+    await q.waitForTimeout(500);
+    afirmar(!(await q.isVisible('#abaDuvidas')), 'celular que nunca entrou: a aba Dúvidas não pode aparecer com o endereço que o bloco não reconhece');
+    var cartao = await q.textContent('#modulos .n-modulo[data-i="5"]');
+    afirmar(cartao.indexOf('funciona sem sinal') < 0, 'celular que nunca entrou: o cartão não pode prometer "funciona sem sinal": ' + cartao);
     await b.ctx.close();
   },
   T73_posicao_do_lancamento_no_carimbo: async function () {
@@ -2142,8 +2179,10 @@ var TESTES = {
     t = await texto(q, '#saude');
     afirmar(t.indexOf('servidor mudou · ainda não guardado') >= 0, 'com o endereço que não bate, devia dizer "mudou"; veio: ' + t);
     afirmar(!!(await q.$('#saude .app-saude-ruim')), 'o servidor que mudou devia ficar em destaque');
+    await b.ctx.close();
     // A faixa do bloco, num celular estreito, com o rótulo mais comprido que a casca aceita (40 letras).
-    await q.click('[data-aba="inicio"]'); await esperarTexto(q, 'Olá, Ana');
+    var y2 = anaComExemplo(), b2 = await abrir(y2.L, { largura: 360 }); q = b2.page; b = b2;
+    await entrarCpf(q, y2.cpf, 'senha-da-ana'); await esperarTexto(q, 'Olá, Ana');
     await q.click('#modulos .n-modulo[data-i="5"]'); await q.waitForURL(/\/blocos\/exemplo\/index\.html$/); await q.waitForSelector('#casca-barra');
     var antes = await q.$eval('#casca-barra', function (e) { return e.offsetHeight; });
     await q.evaluate(function () { Casca.barra({ rotulo: 'Voltar à lista de irregularidades da base' }); });
