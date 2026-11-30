@@ -1856,7 +1856,7 @@ var TESTES = {
      regra da Frota (com `codigo`) sai da fila e é avisada ao vigia, e nunca é reenviada; o "não" sem código tem teto. A rota da
      Frota é imitada: ela ainda não está no ar. */
   T85_portaria_no_contrato_da_frota_fila_recusa_e_teto: async function () {
-    var POR = { modulo: 'PORTARIA', nome: 'Portaria', url: SERVIDOR_EXEMPLO, perfil: 'VIGIA', liberado: true };
+    var POR = { modulo: 'FROTA', nome: 'Frota', url: SERVIDOR_EXEMPLO, perfil: 'VIGIA', liberado: true };
     var S = novoServidor(), x = loginComAna({ modulos: [POR] }), a = await abrir(x.L, { servidor: S }), p = a.page, falhou = false;
     function movimentos() { return S.pedidos.filter(function (c) { return c.acao === 'frota_registrar_portaria'; }); }
     S.responder = function (c) {
@@ -1909,10 +1909,12 @@ var TESTES = {
     afirmar(teto === 12, 'o servidor que só diz "não" sem código recebe no máximo 12 tentativas, e recebeu ' + teto);
     await esperarTexto(p, 'não aceitou depois de 12 tentativas', '#corpo');
     await a.ctx.close();
-    // Quem não tem a função não vê o botão.
-    var y = loginComAna({ modulos: [Object.assign({}, POR, { perfil: 'ENCARREGADO' })] }), b = await abrir(y.L, { servidor: novoServidor() }), q = b.page;
+    // Quem tem a Frota mas não o perfil VIGIA não vê o botão, e o cartão da Frota segue abrindo o sistema (não a tela da portaria).
+    var y = loginComAna({ modulos: [Object.assign({}, POR, { perfil: 'FROTA_CENTRAL' })] }), b = await abrir(y.L, { servidor: novoServidor() }), q = b.page;
     await entrarCpf(q, formatado(y.cpf), 'senha-da-ana'); await esperarTexto(q, 'Olá, Ana');
     afirmar(!(await q.$('#atalhos [data-atalho="movimento"]')), 'quem não é vigia não vê o atalho da portaria');
+    var ab = b.ctx.waitForEvent('page'); await q.click('#modulos .n-modulo[data-i="0"]'); var jan = await ab; await jan.waitForURL(/exemplo\.teste\.invalid\/exec\?t=tok-/);
+    afirmar(!/blocos/.test(q.url()), 'o cartão da Frota abre o sistema, e não a tela da portaria: ' + q.url());
     await b.ctx.close();
   },
   T73_posicao_do_lancamento_no_carimbo: async function () {
