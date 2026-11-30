@@ -1751,6 +1751,47 @@ var TESTES = {
     afirmar(q && q.links.length === 1 && q.links[0] === LINK, 'o lançamento devia levar o link próprio devolvido pela rota: ' + JSON.stringify(q && q.links));
     await r2.a.ctx.close();
   },
+  /* Revisão App 10: "1.500" virava R$ 1,50 (o ponto lido como decimal). Em dinheiro o erro é silencioso, então o ponto sem vírgula
+     que não é centavo (3 dígitos depois dele, ou mais de um ponto) é recusado com a frase que ensina a vírgula. "12.50" segue valendo. */
+  T83_financeiro_valor_com_ponto_ambiguo_e_recusado: async function () {
+    var FIN = { modulo: 'FINANCEIRO', nome: 'Prestar contas', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
+    var caixa = { id: 'CX-1', tipo: 'Viagem', mes: '2026-11', aprovado: '100,00', prestado: '0,00', saldo: '100,00', prazo: '', atrasado: false, status: 'A', statusTexto: 'Aberto', podePrestar: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [FIN] }), a = await abrir(x.L, { servidor: S }), p = a.page;
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sf-1', valeAte: Date.now() + 6 * 36e5 };
+      if (c.acao === 'meusCaixas') return { ok: true, itens: [caixa] };
+      if (c.acao === 'caixa') return { ok: true, caixa: caixa, linhas: [], foraDoPrevisto: null };
+      if (c.acao === 'classificacoes') return { ok: true, itens: [{ id: 'CXC001', nome: 'Combustível', grupo: '', dica: '' }] };
+      if (c.acao === 'guardarFoto') return { ok: true, link: 'https://servidor.teste.invalid/financeiro/api/comprovante/abc123', nome: 'foto.jpg' };
+      if (c.acao === 'lancarItem') return { ok: true, id: 'L1', foraDoPrevisto: false, jaLancado: '10,00', faltaPrestar: '90,00', sugereEnviar: false };
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await p.click('#atalhos [data-atalho="prestar"]'); await p.waitForURL(/\/blocos\/financeiro\/index\.html#ctx=/); await esperarTexto(p, 'Nova despesa');
+    await p.fill('[data-campo="fornecedor"]', 'Posto Teste'); await p.selectOption('[data-campo="idClassificacao"]', 'CXC001');
+    await p.evaluate(function () {
+      var c = document.createElement('canvas'); c.width = 20; c.height = 20; c.getContext('2d').fillRect(0, 0, 20, 20);
+      return new Promise(function (ok) { c.toBlob(function (b) { tirarFoto(new File([b], 'f.jpg', { type: 'image/jpeg' })); ok(); }, 'image/jpeg'); });
+    });
+    async function salvarLiberado() { return !(await p.isDisabled('[data-acao="salvar"]')); }
+    var ambiguos = ['1.500', '12.345', '1.234.567', '.500'];
+    for (var i = 0; i < ambiguos.length; i++) {
+      await p.fill('[data-campo="valor"]', ambiguos[i]);
+      await p.waitForFunction(function () { return /Use vírgula para os centavos/.test(document.body.innerText); }, null, { timeout: 10000 });
+      afirmar(!(await salvarLiberado()), '"' + ambiguos[i] + '" devia ser recusado, não lido como centavos');
+    }
+    var validos = [['1.500,00', 1500], ['12.50', 12.5], ['12,5', 12.5], ['1500', 1500]];
+    for (var j = 0; j < validos.length; j++) {
+      await p.fill('[data-campo="valor"]', validos[j][0]);
+      await p.waitForFunction(function () { var b = document.querySelector('[data-acao="salvar"]'); return b && !b.disabled; }, null, { timeout: 10000 });
+      afirmar(!/Use vírgula para os centavos/.test(await p.evaluate(function () { return document.body.innerText; })), '"' + validos[j][0] + '" é valor claro: sem a frase de recusa');
+    }
+    await p.fill('[data-campo="valor"]', '1.500,00');
+    await p.click('[data-acao="salvar"]'); await esperarTexto(p, 'Despesa salva');
+    var q = S.pedidos.filter(function (c) { return c.acao === 'lancarItem'; })[0];
+    afirmar(q && q.valor === 1500, 'o valor enviado devia ser 1500: ' + JSON.stringify(q && q.valor));
+    await a.ctx.close();
+  },
   T73_posicao_do_lancamento_no_carimbo: async function () {
     var OP = { modulo: 'OPERACAO', nome: 'Operação', url: SERVIDOR_OPERACAO, perfil: 'ADMIN', liberado: true };
     var S = novoServidor();
