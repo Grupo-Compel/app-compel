@@ -32,9 +32,9 @@ var MSG_SEM_SINAL = 'Sem sinal agora. Esta tela precisa de internet e nada foi e
 
 /* A casca devolve a foto reduzida a ~200 KB. Pedimos um teto maior porque cupom térmico com letra miúda perde a leitura
    com muita compressão; 300 KB viram ~400 mil caracteres em base64, abaixo do teto de 600 mil da porta do servidor
-   (54_PortaDoApp.gs, LIMITE_CORPO_FOTO_). Acima de 420 KB a tela recusa a foto antes de gastar o sinal do celular. */
+   (54_PortaDoApp.gs, LIMITE_CORPO_FOTO_). Acima de 390 KB a tela recusa a foto antes de gastar o sinal do celular (a rota nova recusa mais de 400 KB). */
 var TETO_FOTO = 300 * 1024;
-var MAX_FOTO = 420 * 1024;
+var MAX_FOTO = 390 * 1024;   // a rota nova recusa foto de mais de 400 KB já decodificados (30/11/2026): 390 deixa margem e evita gastar o sinal à toa
 var MAX_FOTOS = 5;
 var PRAZO_FOTO = 120000;   // ms; foto em sinal fraco demora
 var PRAZO_PEDIDO = 60000;
