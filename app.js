@@ -572,7 +572,7 @@ function abrirModulo(i) {
   return cascaAbrirComToken(p, m.modulo, m.url, janela).then(function (r) {
     E.ocupado = false;
     if (r.termo) { E.termo = r.termo; return irPara('termo'); }
-    if (r.pedirCpf) return exigirEntrada(true, r.erro);
+    if (r.pedirCpf) return exigirEntrada(true, r.erro, 'abrirModulo');
     if (r.entrarDeNovo) return exigirEntrada(false, senhaMudou(r.erro));
     // A frase é da casca, e não do login: a do login foi escrita para o Portal, e aqui a pessoa precisa saber onde
     // está a senha temporária e que a troca começa entrando com ela.
@@ -593,8 +593,17 @@ function senhaMudou(erro) {
 /* A sessão do aparelho deixou de valer no login (carta nº 14 do Núcleo): a entrada de hoje acaba aqui, e a pessoa
    entra de novo. Com `pedirCpf` (sessão cortada, vencida ou de outro aparelho), pelo CPF; com `entrarDeNovo` (a senha
    mudou em outro celular), pelo nome, com a senha nova — a sessão revive. Nada do que ela deixou guardado sai. */
-function exigirEntrada(peloCpf, msg) {
+function exigirEntrada(peloCpf, msg, de) {
   var chave = E.atual && E.atual.chave;
+  /* O CPF pedido de novo logo depois de entrar (relato do Dalton, 30/11/2026) não pode voltar sem dizer por quê: a frase passa a
+     dizer que o login recusou a sessão que acabou de dar, e a causa fica no registro de erros do celular (quem chamou, quantos
+     segundos depois da entrada e o que o login disse), que o relato do "!" leva junto. A sessão cortada de verdade (outro
+     celular, vencida) continua com a frase de sempre. */
+  if (peloCpf) {
+    var pe = chave && E.pessoas[chave], seg = pe && pe.ultimoContato ? Math.round((Date.now() - Date.parse(pe.ultimoContato)) / 1000) : null;
+    guardarErro('pedirCpf' + (de ? ' em ' + de : '') + (seg !== null ? ' ' + seg + ' s depois do contato com o login' : '') + (msg ? ': ' + msg : ''));
+    if (seg !== null && seg >= 0 && seg < 600) msg = (msg || 'Entre de novo com o seu CPF.') + ' Isso aconteceu logo depois de você entrar' + (de ? ' (' + de + ')' : '') + '. Se se repetir, avise a administração.';
+  }
   E.atual = null; E.avisos = null; E.escolhida = chave && E.pessoas[chave] ? chave : null;
   if (peloCpf) armarMatriculaDesdeOInicio(null);
   return (peloCpf && chave ? marcarPedeCpf(chave) : Promise.resolve()).then(gravarAtual).then(function () { E.tela = 'entrar'; mostrarErro(peloCpf ? fraseDoCpf(msg) : msg); });
@@ -622,7 +631,7 @@ function aceitarTermo() {
     /* O aceite recebe as mesmas duas marcas do token e dos avisos (carta nº 15 do Núcleo, 22/10/2026): sem a
        segunda, quem teve a senha trocada em outro celular ficava preso na tela do termo, tocando num botão que
        nunca grava. */
-    if (r && r.pedirCpf) return exigirEntrada(true, r.erro || 'Entre de novo com o seu CPF.');
+    if (r && r.pedirCpf) return exigirEntrada(true, r.erro || 'Entre de novo com o seu CPF.', 'aceitarTermo');
     if (r && r.entrarDeNovo) return exigirEntrada(false, senhaMudou(r.erro));
     if (!r || r.ok !== true) return mostrarErro((r && r.erro) || 'O login não gravou o aceite. Tente de novo.');
     var faltam = (t.quantos || 1) - 1;
@@ -704,7 +713,7 @@ function buscarAvisos() {
   var p = pessoaAtual();
   if (!p || !p.sessao || !comSinal() || !enderecoDoLogin()) return Promise.resolve();
   return postarAoLogin({ acao: 'avisos', sessao: p.sessao }).then(function (r) {
-    if (r && r.pedirCpf) return exigirEntrada(true, r.erro || 'Entre de novo com o seu CPF.');
+    if (r && r.pedirCpf) return exigirEntrada(true, r.erro || 'Entre de novo com o seu CPF.', 'buscarAvisos');
     if (r && r.entrarDeNovo) return exigirEntrada(false, senhaMudou(r.erro));
     if (!r || r.ok !== true) { E.avisos = { erro: (r && r.erro) || 'O login não mandou os avisos.' }; return desenhar(); }
     E.avisos = { lista: avisosDaJanela(r.comunicacoes, p), fixas: avisosFixas(r.comunicacoes), pessoais: avisosDaPessoa(r.avisosDaPessoa) };
@@ -724,7 +733,7 @@ function marcarAvisoLido(id) {
   E.ocupado = true; desenhar();
   return postarAoLogin({ acao: 'marcarAvisoLido', sessao: p.sessao, id: id }).then(function (r) {
     E.ocupado = false;
-    if (r && r.pedirCpf) return exigirEntrada(true, r.erro || 'Entre de novo com o seu CPF.');
+    if (r && r.pedirCpf) return exigirEntrada(true, r.erro || 'Entre de novo com o seu CPF.', 'marcarAvisoLido');
     if (r && r.entrarDeNovo) return exigirEntrada(false, senhaMudou(r.erro));
     if (!r || r.ok !== true) return mostrarErro((r && r.erro) || 'O login não marcou o aviso como lido.');
     if (E.avisos && E.avisos.pessoais) E.avisos.pessoais = E.avisos.pessoais.filter(function (a) { return a.id !== id; });
@@ -772,7 +781,7 @@ function enviarRelato() {
                 foto: r.foto ? 'anexada, ' + Math.round(r.foto.length * 3 / 4 / 1024) + ' KB' : 'sem' } };
   if (r.foto) corpo.foto = r.foto;
   return postarAoLogin(corpo).then(function (x) {
-    if (x && x.pedirCpf) return exigirEntrada(true, x.erro || 'Entre de novo com o seu CPF.');
+    if (x && x.pedirCpf) return exigirEntrada(true, x.erro || 'Entre de novo com o seu CPF.', 'enviarRelato');
     if (x && x.entrarDeNovo) return exigirEntrada(false, senhaMudou(x.erro));
     if (!x || x.ok !== true) return mostrarErro((x && x.erro) || 'O login não recebeu o relato. Tente de novo.');
     var de = TELAS_DE_DENTRO.indexOf(r.de) >= 0 && r.de !== 'relato' ? r.de : 'inicio';
@@ -1273,7 +1282,7 @@ function agPedirServidor(corpo) {
   var p = pessoaAtual();
   corpo.sessao = p && p.sessao;
   return postarAoLogin(corpo).then(function (r) {
-    if (r && r.pedirCpf) { exigirEntrada(true, r.erro || 'Entre de novo com o seu CPF.'); return null; }
+    if (r && r.pedirCpf) { exigirEntrada(true, r.erro || 'Entre de novo com o seu CPF.', 'agPedirServidor'); return null; }
     if (r && r.entrarDeNovo) { exigirEntrada(false, senhaMudou(r.erro)); return null; }
     return r || { ok: false, erro: 'O login não respondeu.' };
   }, function (e) {
