@@ -1461,28 +1461,42 @@ var TESTES = {
   T75_fila_presa_da_operacao_segura_a_troca: async function () {
     var OP = { modulo: 'OPERACAO', nome: 'Operação', url: 'https://modulo.teste.invalid/operacao/entrar', perfil: 'ENCARREGADO', liberado: true };
     var x = loginComAna({ modulos: [OP] }), a = await abrir(x.L, { modoOperacao: 'servidor' }), p = a.page;
-    function mexerNaFila(acao) {
-      return p.evaluate(function (acao) {
+    function mexerNaFila(acao, estado) {
+      return p.evaluate(function (par) { var acao = par[0], estado = par[1];
         return new Promise(function (ok) {
           var r = indexedDB.open('operacao-campo', 1);
           r.onupgradeneeded = function () { ['config', 'diarios', 'fotos'].forEach(function (n) { if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, { keyPath: n === 'config' ? 'chave' : 'id' }); }); };
           r.onsuccess = function () {
             var t = r.result.transaction('diarios', 'readwrite'), l = t.objectStore('diarios');
-            if (acao === 'poe') l.put({ id: 'd-presa', dia: '2026-11-29', estado: 'encerrado' }); else l.delete('d-presa');
+            if (acao === 'poe') l.put({ id: 'd-presa', dia: '2026-11-29', estado: estado }); else l.delete('d-presa');
             t.oncomplete = function () { r.result.close(); ok(); };
           };
         });
-      }, acao);
+      }, [acao, estado]);
     }
     await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
     afirmar(!!(await p.$('#modulos .n-modulo[data-i="0"]')), 'fila vazia: o cartão do sistema novo aparece');
-    await mexerNaFila('poe'); await p.reload(); await esperarTexto(p, 'Olá, Ana');
+    await mexerNaFila('poe', 'encerrado'); await p.reload(); await esperarTexto(p, 'Olá, Ana');
     afirmar(!!(await p.$('#atalhos [data-atalho="diario"]')), 'fila com diário esperando: o Diário do bloco antigo continua no acesso rápido');
     afirmar(!(await p.$('#modulos .n-modulo[data-i="0"]')), 'fila com diário esperando: o cartão do sistema novo não aparece');
     afirmar(/diário.*esperando/i.test(await p.textContent('#corpo')), 'fila com diário esperando: a pessoa é avisada com palavras claras');
+    // O rascunho do dia também segura a troca, e a pessoa lê o que fazer; e nada disso apaga o rascunho (só leitura).
+    await mexerNaFila('tira'); await mexerNaFila('poe', 'rascunho'); await p.reload(); await esperarTexto(p, 'Olá, Ana');
+    afirmar(!!(await p.$('#atalhos [data-atalho="diario"]')) && !(await p.$('#modulos .n-modulo[data-i="0"]')), 'rascunho aberto: o celular continua no bloco antigo');
+    afirmar(/termine e encerre/i.test(await p.textContent('#corpo')), 'rascunho aberto: o aviso manda terminar e encerrar o diário');
+    var restou = await p.evaluate(function () { return new Promise(function (ok) { var r = indexedDB.open('operacao-campo'); r.onsuccess = function () { var g = r.result.transaction('diarios').objectStore('diarios').get('d-presa'); g.onsuccess = function () { ok(g.result && g.result.estado); r.result.close(); }; }; }); });
+    afirmar(restou === 'rascunho', 'a casca só lê: o rascunho continua guardado depois de abrir e reabrir o app (' + restou + ')');
     await mexerNaFila('tira'); await p.reload(); await esperarTexto(p, 'Olá, Ana');
     afirmar(!!(await p.$('#modulos .n-modulo[data-i="0"]')) && !(await p.$('#atalhos [data-atalho="diario"]')), 'fila esvaziada: o celular passa ao sistema novo sozinho');
     await a.ctx.close();
+    // Fila que não dá para ler: na dúvida, fica no bloco antigo e avisa.
+    var y = loginComAna({ modulos: [OP] }), b = await abrir(y.L, { modoOperacao: 'servidor' }), q = b.page;
+    await b.ctx.addInitScript(function () { indexedDB.databases = function () { return Promise.reject(new Error('sem leitura')); }; });
+    await q.reload(); await q.waitForSelector('#cpf');
+    await entrarCpf(q, formatado(y.cpf), 'senha-da-ana'); await esperarTexto(q, 'Olá, Ana');
+    afirmar(!!(await q.$('#atalhos [data-atalho="diario"]')) && !(await q.$('#modulos .n-modulo[data-i="0"]')), 'fila ilegível: o celular fica no bloco antigo');
+    afirmar(/Não consegui conferir/.test(await q.textContent('#corpo')), 'fila ilegível: a pessoa é avisada');
+    await b.ctx.close();
   },
   T73_posicao_do_lancamento_no_carimbo: async function () {
     var OP = { modulo: 'OPERACAO', nome: 'Operação', url: SERVIDOR_OPERACAO, perfil: 'ADMIN', liberado: true };
