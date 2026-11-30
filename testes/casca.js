@@ -1563,6 +1563,27 @@ var TESTES = {
     afirmar(n === 2, 'a casca só devia reconhecer até dois resumos; reconheceu ' + n);
     await c.ctx.close();
   },
+  /* O endereço antigo de um sistema que mudou de lugar (30/11/2026, pedido da Linha para a virada do Financeiro): quem estava com o app
+     aberto e logado segue no endereço antigo até a próxima entrada. Quando o antigo some, o erro tem de dizer o que fazer ("entre
+     de novo", que é o que traz o endereço novo), em vez de "vai de novo", que nunca resolve. Sem sinal, a frase continua a de sempre. */
+  T80_endereco_antigo_morto_diz_para_entrar_de_novo: async function () {
+    var x = loginComAna({ modulos: MODULOS_DA_ANA }), a = await abrir(x.L), p = a.page;
+    var r = await p.evaluate(async function () {
+      var out = {};
+      async function tenta(f, onLine) {
+        window.fetch = f; Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get: function () { return onLine; } });
+        try { await cascaPostar('https://antigo.teste.invalid/exec', {}, { app: 'x', versao: '1' }); return 'sem erro'; } catch (e) { return e && e.msg || String(e); }
+      }
+      out.naoJson = await tenta(function () { return Promise.resolve({ text: function () { return Promise.resolve('<html>Não foi possível abrir o arquivo</html>'); } }); }, true);
+      out.caiu = await tenta(function () { return Promise.reject(new TypeError('Failed to fetch')); }, true);
+      out.semSinal = await tenta(function () { return Promise.reject(new TypeError('Failed to fetch')); }, false);
+      return out;
+    });
+    afirmar(/entre de novo/i.test(r.naoJson), 'resposta que não é JSON: devia mandar entrar de novo; veio: ' + r.naoJson);
+    afirmar(/entre de novo/i.test(r.caiu), 'resposta que não chega, com sinal: devia mandar entrar de novo; veio: ' + r.caiu);
+    afirmar(r.semSinal === 'Sem sinal.', 'sem sinal a frase não muda; veio: ' + r.semSinal);
+    await a.ctx.close();
+  },
   T73_posicao_do_lancamento_no_carimbo: async function () {
     var OP = { modulo: 'OPERACAO', nome: 'Operação', url: SERVIDOR_OPERACAO, perfil: 'ADMIN', liberado: true };
     var S = novoServidor();

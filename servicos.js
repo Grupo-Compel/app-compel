@@ -14,7 +14,7 @@
  */
 'use strict';
 
-var VERSAO_APP = '1.29.5 (30/11/2026)';
+var VERSAO_APP = '1.29.6 (30/11/2026)';
 var CASCA_BANCO = 'app-compel-casca';    // o banco da casca; o de cada bloco é do bloco, e a casca nunca o apaga
 var FUSO_PADRAO = 'America/Sao_Paulo';   // pessoa sem base cai aqui (carta nº 9 do Núcleo): é o fuso que termina o dia primeiro
 var CASCA_ESPERA_DO_ENVIO_MS = 90000;    // o mesmo do campo/: o Apps Script frio com foto passa de 30 s em rede fraca
@@ -193,13 +193,15 @@ function cascaPostar(url, corpo, opcoes) {
     .then(function (texto) {
       if (relogio) clearTimeout(relogio);
       try { return JSON.parse(texto); }
-      catch (e) { throw { servidor: true, msg: 'O servidor não respondeu como esperado (a implantação precisa estar como "Qualquer pessoa").' }; }
+      /* O endereço pode ter mudado de lugar (virada de um sistema para o servidor novo): quem está com o app aberto e entrado segue no
+         endereço antigo até a próxima ENTRADA, que é o que traz o novo. Por isso a frase manda entrar de novo (30/11/2026). */
+      catch (e) { throw { servidor: true, msg: 'O sistema não respondeu como esperado. Se ele mudou de lugar, entre de novo no app (CPF e senha, com sinal) para pegar o endereço novo.' }; }
     }, function () {
       if (relogio) clearTimeout(relogio);
       var comSinal = typeof navigator !== 'undefined' && navigator.onLine !== false;
       /* COM SINAL E SEM RESPOSTA NÃO QUER DIZER "NÃO CHEGOU" (07/10/2026, 20:39): o servidor pode ter gravado e a
          resposta se perdido. Por isso o ID de cada registro nasce no celular, e o servidor do bloco não grava duas vezes. */
-      throw { rede: true, comSinal: comSinal, msg: comSinal ? 'Com sinal, mas a resposta do servidor não chegou. Vai de novo (se já tinha chegado, o servidor não duplica).' : 'Sem sinal.' };
+      throw { rede: true, comSinal: comSinal, msg: comSinal ? 'Com sinal, mas a resposta do servidor não chegou. Vai de novo (se já tinha chegado, o servidor não duplica). Se continuar assim, entre de novo no app (CPF e senha, com sinal): o endereço do sistema pode ter mudado.' : 'Sem sinal.' };
     });
 }
 
