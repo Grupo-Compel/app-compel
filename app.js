@@ -364,7 +364,17 @@ function siglaDe(m) { return String(m.modulo || m.nome || '?').replace(/[^A-Za-z
 /* O interruptor da virada da Operação (config/modo.js): em 'servidor', o módulo OPERACAO não tem tela do celular neste app, e
    por isso o cartão dele cai no caminho do "sistema completo" (janela com o token do Núcleo) e o acesso rápido dele some
    (atalhosDe usa esta mesma função). Qualquer outro valor, ou o arquivo ausente, deixa tudo como era. */
-function operacaoNoServidor(m) { return m.modulo === 'OPERACAO' && typeof MODO_DA_OPERACAO === 'string' && MODO_DA_OPERACAO === 'servidor'; }
+/* A FILA PRESA (condição 2 da Revisão, 30/11/2026): o diário encerrado que ainda espera no bloco antigo é dado de campo, e só
+   o bloco antigo sabe enviá-lo (o IndexedDB é por endereço: a tela nova não o enxerga). Por isso o celular só passa ao
+   sistema novo quando a fila do bloco antigo está contada e VAZIA. Fila ainda não contada, quebrada ou com diário: fica no
+   bloco antigo e a tela avisa. Não depende de ninguém lembrar de esvaziar antes. */
+function filaDaOperacao() { var x = E.envio && E.envio.operacao; return x && typeof x.pendentes === 'number' ? x.pendentes : null; }
+function operacaoNoServidor(m) { return m.modulo === 'OPERACAO' && typeof MODO_DA_OPERACAO === 'string' && MODO_DA_OPERACAO === 'servidor' && filaDaOperacao() === 0; }
+function avisoDaFilaPresa() {
+  var n = filaDaOperacao();
+  if (!n || typeof MODO_DA_OPERACAO !== 'string' || MODO_DA_OPERACAO !== 'servidor') return '';
+  return '<div class="aviso atencao" id="avisoFilaPresa">Há ' + n + (n === 1 ? ' diário da Operação esperando' : ' diários da Operação esperando') + ' para enviar neste celular. Abra o Diário da equipe com sinal até enviar tudo; depois o app muda sozinho para o sistema novo.</div>';
+}
 function telaDoCelular(m) { if (operacaoNoServidor(m)) return null; var b = cascaBlocoDoModulo(m.modulo); return b && b.entrada ? b : null; }
 /* O CARTÃO DE BAIXO ABRE O QUÊ (casca 1.11, 27/10/2026). Num bloco das duas espécies que tem acesso rápido, a tela do
    celular já está nos botões de cima: o cartão de "Sistemas completos" é o sistema inteiro, o do Google, que é o que o
@@ -784,6 +794,7 @@ function cartaoDoModulo(m, i) {
 function telaInicio() {
   var p = pessoaAtual(), mods = p.modulos || [];
   var h = '<p class="n-saudacao">Olá, ' + esc(primeiroNome(p.nome)) + '.</p>' + mensagens();
+  h += avisoDaFilaPresa();
   var n = quantosNovos();
   if (n) h += '<div class="aviso info" id="avisoNovo">' + (n === 1 ? 'Há 1 aviso novo.' : 'Há ' + n + ' avisos novos.') + ' <a href="#" data-aba="avisos">Ver</a></div>';
   // O atalho com "noInicio": false não vira botão aqui, mas continua em atalhosDe: a agenda abre o formulário por ele.

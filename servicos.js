@@ -143,7 +143,10 @@ function cascaGuardarEnderecos(modulos) {
     var e = antes || {};
     (modulos || []).forEach(function (m) {
       var url = String(m && m.url || '').trim();
-      if (m && m.modulo && /^https:\/\/\S+$/.test(url)) e[m.modulo] = url;
+      /* No modo 'servidor' da Operação o endereço antigo guardado fica: o bloco antigo ainda precisa dele para esvaziar a fila
+         (decisão 39), e o resumo do endereço novo o faria recusar. O cartão novo usa o endereço que chega no login, não este. */
+      var seguraAntigo = m && m.modulo === 'OPERACAO' && e.OPERACAO && typeof MODO_DA_OPERACAO === 'string' && MODO_DA_OPERACAO === 'servidor';
+      if (m && m.modulo && !seguraAntigo && /^https:\/\/\S+$/.test(url)) e[m.modulo] = url;
     });
     return cascaGravar('enderecos', e);
   });

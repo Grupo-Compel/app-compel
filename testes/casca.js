@@ -1455,6 +1455,35 @@ var TESTES = {
     afirmar(!/blocos/.test(q.url()), 'o app não podia abrir a tela guardada do bloco antigo: ' + q.url());
     await b.ctx.close();
   },
+  /* A fila presa da Operação (condição 2 da Revisão, 30/11/2026; decisão 39). No modo 'servidor', o celular que ainda tem
+     diário encerrado esperando no bloco antigo NÃO muda de sistema: o diário é dado de campo, e o bloco antigo é o único
+     que o sabe enviar. A casca mostra o aviso e só passa ao sistema novo quando a fila esvazia. */
+  T75_fila_presa_da_operacao_segura_a_troca: async function () {
+    var OP = { modulo: 'OPERACAO', nome: 'Operação', url: 'https://modulo.teste.invalid/operacao/entrar', perfil: 'ENCARREGADO', liberado: true };
+    var x = loginComAna({ modulos: [OP] }), a = await abrir(x.L, { modoOperacao: 'servidor' }), p = a.page;
+    function mexerNaFila(acao) {
+      return p.evaluate(function (acao) {
+        return new Promise(function (ok) {
+          var r = indexedDB.open('operacao-campo', 1);
+          r.onupgradeneeded = function () { ['config', 'diarios', 'fotos'].forEach(function (n) { if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, { keyPath: n === 'config' ? 'chave' : 'id' }); }); };
+          r.onsuccess = function () {
+            var t = r.result.transaction('diarios', 'readwrite'), l = t.objectStore('diarios');
+            if (acao === 'poe') l.put({ id: 'd-presa', dia: '2026-11-29', estado: 'encerrado' }); else l.delete('d-presa');
+            t.oncomplete = function () { r.result.close(); ok(); };
+          };
+        });
+      }, acao);
+    }
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
+    afirmar(!!(await p.$('#modulos .n-modulo[data-i="0"]')), 'fila vazia: o cartão do sistema novo aparece');
+    await mexerNaFila('poe'); await p.reload(); await esperarTexto(p, 'Olá, Ana');
+    afirmar(!!(await p.$('#atalhos [data-atalho="diario"]')), 'fila com diário esperando: o Diário do bloco antigo continua no acesso rápido');
+    afirmar(!(await p.$('#modulos .n-modulo[data-i="0"]')), 'fila com diário esperando: o cartão do sistema novo não aparece');
+    afirmar(/diário.*esperando/i.test(await p.textContent('#corpo')), 'fila com diário esperando: a pessoa é avisada com palavras claras');
+    await mexerNaFila('tira'); await p.reload(); await esperarTexto(p, 'Olá, Ana');
+    afirmar(!!(await p.$('#modulos .n-modulo[data-i="0"]')) && !(await p.$('#atalhos [data-atalho="diario"]')), 'fila esvaziada: o celular passa ao sistema novo sozinho');
+    await a.ctx.close();
+  },
   T73_posicao_do_lancamento_no_carimbo: async function () {
     var OP = { modulo: 'OPERACAO', nome: 'Operação', url: SERVIDOR_OPERACAO, perfil: 'ADMIN', liberado: true };
     var S = novoServidor();
