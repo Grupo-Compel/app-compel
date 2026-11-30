@@ -1461,7 +1461,9 @@ var TESTES = {
     await a.ctx.close();
     var y = loginComAna({ modulos: [OP] }), b = await abrir(y.L, { modoOperacao: 'servidor' }), q = b.page;
     await entrarCpf(q, formatado(y.cpf), 'senha-da-ana'); await esperarTexto(q, 'Olá, Ana');
-    afirmar(!(await q.$('#atalhos [data-atalho="diario"]')), 'no modo servidor o acesso rápido da Operação some');
+    // Relato do Dalton (30/11, depois da virada do Financeiro): o acesso rápido da Operação sumia no modo servidor e a pessoa só
+    // achava o sistema em Sistemas completos. O botão volta, com a mesma regra de perfil, e abre o MESMO destino do cartão.
+    afirmar(!!(await q.$('#atalhos [data-atalho="diario"]')), 'no modo servidor o Diário da equipe segue no acesso rápido, para quem tem o perfil');
     afirmar(!!(await q.$('#modulos .n-modulo[data-i="0"]')), 'no modo servidor o cartão da Operação aparece');
     var aguardar = b.ctx.waitForEvent('page');
     await q.click('#modulos .n-modulo[data-i="0"]');
@@ -1469,6 +1471,11 @@ var TESTES = {
     await janela.waitForURL(/modulo\.teste\.invalid\/operacao\/celular#t=tok-/);
     afirmar(janela.url().indexOf('?t=') < 0, 'o token da Operação nova vai no fragmento (#t=), que não chega ao registro do servidor: ' + janela.url());
     afirmar(!/blocos/.test(q.url()), 'o app não podia abrir a tela guardada do bloco antigo: ' + q.url());
+    var aguardar2 = b.ctx.waitForEvent('page');
+    await q.click('#atalhos [data-atalho="diario"]');
+    var janela2 = await aguardar2;
+    await janela2.waitForURL(/modulo\.teste\.invalid\/operacao\/celular#t=tok-/);
+    afirmar(!/blocos/.test(q.url()), 'o atalho no modo servidor também não abre a tela guardada do bloco antigo: ' + q.url());
     await b.ctx.close();
   },
   /* A fila presa da Operação (condição 2 da Revisão, 30/11/2026; decisão 39). No modo 'servidor', o celular que ainda tem
@@ -1505,7 +1512,7 @@ var TESTES = {
     var restou = await p.evaluate(function () { return new Promise(function (ok) { var r = indexedDB.open('operacao-campo'); r.onsuccess = function () { var g = r.result.transaction('diarios').objectStore('diarios').get('d-presa'); g.onsuccess = function () { ok(g.result && g.result.estado); r.result.close(); }; }; }); });
     afirmar(restou === 'rascunho', 'a casca só lê: o rascunho continua guardado depois de abrir e reabrir o app (' + restou + ')');
     await mexerNaFila('tira'); await p.reload(); await esperarTexto(p, 'Olá, Ana');
-    afirmar(!!(await p.$('#modulos .n-modulo[data-i="0"]')) && !(await p.$('#atalhos [data-atalho="diario"]')), 'fila esvaziada: o celular passa ao sistema novo sozinho');
+    afirmar(!!(await p.$('#modulos .n-modulo[data-i="0"]')) && !!(await p.$('#atalhos [data-atalho="diario"]')), 'fila esvaziada: o celular passa ao sistema novo sozinho (o cartão aparece; o atalho segue, agora para o sistema novo)');
     await a.ctx.close();
     // Fila que não dá para ler: na dúvida, fica no bloco antigo e avisa.
     var y = loginComAna({ modulos: [OP] }), b = await abrir(y.L, { modoOperacao: 'servidor' }), q = b.page;
@@ -1589,7 +1596,7 @@ var TESTES = {
     afirmar(JSON.stringify(await nosDiarios()) === JSON.stringify(['d-ja']), 'com a terceira confirmação o encerrado sai: ' + JSON.stringify(await nosDiarios()));
     // O "já lançado por outro" não segura a troca: sobrou só ele, e o celular passa ao sistema novo.
     await p.waitForFunction(function () { return !!document.querySelector('#modulos .n-modulo[data-i="0"]'); }, null, { timeout: 15000 });
-    afirmar(!(await p.$('#atalhos [data-atalho="diario"]')), 'só o já lançado sobrou: o celular devia passar ao sistema novo');
+    afirmar(!!(await p.$('#modulos .n-modulo[data-i="0"]')), 'só o já lançado sobrou: o celular devia passar ao sistema novo (o cartão aparece)');
     await a.ctx.close();
   },
   /* O descarte contra toque duplo, envio andando e falha no meio (Revisão → App nº 6, 30/11/2026). */
