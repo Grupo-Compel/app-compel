@@ -1,6 +1,8 @@
 {
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
+    { "titulo": "App 1.29.5 · 30/11/2026", "itens": [
+      "Preparação para passar mais sistemas para o servidor novo sem interromper o que está aberto no seu celular. Nada muda na tela." ] },
     { "titulo": "App 1.29.4 · 30/11/2026", "itens": [
       "Diário aberto que não vale mais (um teste, por exemplo): no aviso da Início há o botão \"Descartar diário\". Você escolhe o diário na lista, lê o que vai perder e confirma duas vezes. Só o diário escolhido sai deste celular." ] },
     { "titulo": "App 1.29.3 · 30/11/2026", "itens": [

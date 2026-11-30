@@ -49,7 +49,7 @@ Sem ela, ou com ela incompleta, a conferência recusa a publicação.
 (o `url` da `MODULOS`, sem os espaços das pontas). Antes de cada envio, a casca confere o endereço que veio do login
 contra esse resumo. Se não bater, nada sai, nada se apaga, e a tela de Envio diz *"O endereço do servidor de <bloco>
 mudou. Avise a administração."* O conserto de uma troca de implantação de propósito é republicar o bloco com o resumo
-novo. **Um resumo só**: um segundo seria uma segunda porta (carta nº 8 do App à Operação).
+novo. **Um resumo só**: um segundo seria uma segunda porta (carta nº 8 do App à Operação). **Única exceção, a virada de um bloco** (30/11/2026, decisão da Linha): na versão de transição o arquivo traz **duas** linhas, o resumo do servidor de hoje e o do novo, e o T0 é só trocar o endereço do módulo no login; passada a virada, volta a ter uma linha. Três, ou a mesma repetida, a conferência recusa.
 
 Para calcular o resumo: `printf '%s' 'https://script.google.com/macros/s/…/exec' | sha256sum` (o endereço inteiro,
 sem quebra de linha no fim). O endereço não entra no repositório; só o resumo.

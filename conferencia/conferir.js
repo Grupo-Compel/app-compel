@@ -135,6 +135,16 @@ function conferirArvore(raiz) {
  *     é a mesma, só não existe envio em segundo plano.
  */
 var NOME_DO_RESUMO = 'servidor.sha256';
+/* O resumo é UMA linha, ou DUAS só na versão de transição da virada de um bloco (30/11/2026, decisão da Linha): a do servidor
+   de hoje e a do novo, para o bloco funcionar com os dois enquanto o endereço do módulo troca no login. Uma terceira linha
+   seria uma terceira porta; a mesma linha repetida é engano. Devolve { lista, erro }. */
+function lerResumos(linhas) {
+  if (!linhas) return { lista: [], erro: '' };
+  var lista = linhas.map(function (l) { return l.trim(); });
+  if (lista.length < 1 || lista.length > 2 || !lista.every(function (l) { return /^[0-9a-f]{64}$/.test(l); })) return { lista: [], erro: 'o resumo é uma linha com os 64 caracteres do SHA-256 em minúsculas, ou duas (o do servidor de hoje e o do novo, só na virada): uma terceira seria outra porta' };
+  if (lista.length === 2 && lista[0] === lista[1]) return { lista: [], erro: 'os dois resumos são iguais: a segunda linha só vale se for o servidor novo' };
+  return { lista: lista, erro: '' };
+}
 var FORMA_DO_ID = /^[a-z0-9][a-z0-9-]*$/;
 var FORMA_DO_PREFIXO = /^[a-z0-9][a-z0-9-]*-$/;
 var PREFIXO_DA_CASCA = 'app-compel-casca-';
@@ -230,8 +240,8 @@ function lerBlocos(raiz) {
       else if (arquivos.indexOf(v.script) < 0) anotar(rel, 'o arquivo de envio "' + v.script + '" tem de estar na lista dos arquivos');
       var rr = base + NOME_DO_RESUMO, linhas = fs.existsSync(path.join(raiz, rr)) ? fs.readFileSync(path.join(raiz, rr), 'utf8').split(/\r?\n/).filter(function (l) { return l.trim(); }) : null;
       if (!linhas) anotar(rr, 'o bloco que envia publica o resumo do endereço do servidor dele (FRONTEIRA §5.1)');
-      else if (linhas.length !== 1 || !/^[0-9a-f]{64}$/.test(linhas[0].trim())) anotar(rr, 'o resumo é uma linha só, com os 64 caracteres do SHA-256 em minúsculas: um segundo resumo seria uma segunda porta');
-      envia = { etiqueta: v.etiqueta, app: v.app, script: base + v.script, resumo: linhas && linhas[0] ? linhas[0].trim() : '' };
+      var rs = lerResumos(linhas); if (linhas && rs.erro) anotar(rr, rs.erro);
+      envia = { etiqueta: v.etiqueta, app: v.app, script: base + v.script, resumos: rs.lista };
     }
     var posta = null;
     if (d.posta !== undefined) {
@@ -241,15 +251,15 @@ function lerBlocos(raiz) {
       if (!w.app) anotar(rel, '"posta.app" é o que o servidor do bloco espera no campo app');
       var rp = base + NOME_DO_RESUMO, lp = fs.existsSync(path.join(raiz, rp)) ? fs.readFileSync(path.join(raiz, rp), 'utf8').split(/\r?\n/).filter(function (l) { return l.trim(); }) : null;
       if (!lp) anotar(rp, 'o bloco que conversa com o servidor publica o resumo do endereço dele (FRONTEIRA §5.1)');
-      else if (lp.length !== 1 || !/^[0-9a-f]{64}$/.test(lp[0].trim())) anotar(rp, 'o resumo é uma linha só, com os 64 caracteres do SHA-256 em minúsculas: um segundo resumo seria uma segunda porta');
-      posta = { app: w.app, resumo: lp && lp[0] ? lp[0].trim() : '' };
+      var rq = lerResumos(lp); if (lp && rq.erro) anotar(rp, rq.erro);
+      posta = { app: w.app, resumos: rq.lista };
     }
     if (achados.length > erros) return;
     blocos.push({ id: id, nome: d.nome, icone: d.icone || '', servidor: d.servidor, especie: d.especie, quemVe: d.quemVe, versao: String(d.versao),
                   entrada: celular ? base + d.entrada : '', arquivos: celular ? arquivos.map(function (a) { return base + a; }) : [],
                   cache: celular ? d.cache : '', envia: envia ? { etiqueta: envia.etiqueta, app: envia.app, script: envia.script } : null,
                   posta: posta ? { app: posta.app } : null,
-                  resumo: envia ? envia.resumo : posta ? posta.resumo : '', atalhos: atalhos, completo: Array.isArray(d.completo) ? d.completo : null });
+                  resumo: (envia || posta || { resumos: [] }).resumos[0] || '', resumos: (envia || posta || { resumos: [] }).resumos, atalhos: atalhos, completo: Array.isArray(d.completo) ? d.completo : null });
   });
   return { blocos: blocos, achados: achados };
 }
