@@ -1851,46 +1851,63 @@ var TESTES = {
     }
     await a.ctx.close();
   },
-  /* Portaria 0.1.0 (Dalton, 30/11/2026): o vigia registra entrada e saída de veículo pelo celular. O registro nasce no aparelho,
-     sobe pela fila com a mesma chave a cada tentativa (é a chave que protege contra gravar duas vezes) e só aparece para quem
-     tem a função de vigia. A rota da Frota é imitada: ainda não existe. */
-  T85_portaria_registro_na_fila_com_a_mesma_chave: async function () {
+  /* Portaria 0.2.0 (Dalton, 30/11/2026; contrato da Frota, docs/frota/CARTA_FROTA_PARA_APP_1.md): o vigia registra entrada e saída de
+     veículo pelo celular. O registro nasce no aparelho e sobe pela fila com a MESMA chaveAparelho a cada tentativa; a recusa de
+     regra da Frota (com `codigo`) sai da fila e é avisada ao vigia, e nunca é reenviada; o "não" sem código tem teto. A rota da
+     Frota é imitada: ela ainda não está no ar. */
+  T85_portaria_no_contrato_da_frota_fila_recusa_e_teto: async function () {
     var POR = { modulo: 'PORTARIA', nome: 'Portaria', url: SERVIDOR_EXEMPLO, perfil: 'VIGIA', liberado: true };
     var S = novoServidor(), x = loginComAna({ modulos: [POR] }), a = await abrir(x.L, { servidor: S }), p = a.page, falhou = false;
+    function movimentos() { return S.pedidos.filter(function (c) { return c.acao === 'frota_registrar_portaria'; }); }
     S.responder = function (c) {
       if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sp-1', valeAte: Date.now() + 6 * 36e5, matricula: '99901' };
-      if (c.acao === 'portariaPacote') return { ok: true, versao: 'v1', placas: [{ placa: 'ABC1D23', base: 'DOU' }, { placa: 'XYZ9876', base: 'OUTRA' }] };
-      if (c.acao === 'portariaMovimento') { if (!falhou) { falhou = true; return { ok: false, erro: 'Servidor ocupado.' }; } return { ok: true, recebidoEm: '2026-11-30T12:00:00Z' }; }
+      if (c.acao === 'frota_listar_placas_ativas') return { ok: true, total: 2, placas: [{ placa: 'ABC1D23', tipo: 'Carro', base: 'DOU', modelo: 'X', status: 'ATIVA' }, { placa: 'XYZ9876', tipo: 'Carro', base: 'DOU', modelo: 'Y', status: 'ATIVA' }] };
+      if (c.acao === 'frota_registrar_portaria') {
+        if (c.placa === 'QQQ0A00') return { ok: false, codigo: 'PLACA_FORA_DO_CADASTRO', mensagem: 'Não achei a placa QQQ0A00 na frota da sua base.' };
+        if (c.placa === 'TTT1B11') return { ok: false, erro: 'Servidor ocupado.' };
+        if (!falhou) { falhou = true; return { ok: false, erro: 'Servidor ocupado.' }; }
+        return { ok: true, id: 7, repetido: false };
+      }
       return { ok: true };
     };
+    async function esperarEnvio() { for (var k = 0; k < 20; k++) { var r = await p.evaluate(function () { return Casca.pedirEnvio(); }); if (!(r && r.ocupado)) return r; await new Promise(function (ok) { setTimeout(ok, 250); }); } }
+    async function registrarCarro(tipo, placa) { await p.click('[data-tipo="' + tipo + '"]'); await p.fill('[data-campo="placa"]', placa); await p.click('[data-acao="registrar"]'); await esperarTexto(p, 'guardada'); }
     await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
     afirmar(!!(await p.$('#atalhos [data-atalho="movimento"]')), 'o vigia tem a Entrada e saída de veículos no acesso rápido');
     await p.click('#atalhos [data-atalho="movimento"]'); await p.waitForURL(/\/blocos\/portaria\/index\.html/); await esperarTexto(p, 'Entrada e saída');
-    await p.waitForFunction(function () { return document.querySelectorAll('#placas option').length === 1; }, null, { timeout: 10000 });
-    afirmar((await p.$$eval('#placas option', function (o) { return o.map(function (x) { return x.value; }); })).join() === 'ABC1D23', 'a lista de placas é a da base da pessoa, sem as de outra base');
-    await p.click('[data-tipo="SAIDA"]'); await p.fill('[data-campo="placa"]', 'abc-1d23'); await p.click('[data-acao="registrar"]');
-    await esperarTexto(p, 'guardada');
-    await p.waitForFunction(function () { return /esperando/.test(document.body.innerText); }, null, { timeout: 10000 });
-    var r = await p.evaluate(function () { return Casca.pedirEnvio(); });
+    await p.waitForFunction(function () { return document.querySelectorAll('#placas option').length === 2; }, null, { timeout: 10000 });
+    // O que o servidor não recebe: base, data, hora, quem registrou (a Frota ignora; vem do cadastro, do relógio e da sessão).
+    await p.click('[data-tipo="Saída"]'); await p.fill('[data-campo="placa"]', 'abc-1d23'); await p.fill('[data-campo="km"]', '12345'); await p.selectOption('[data-campo="combustivel"]', 'Cheio');
+    await p.check('[data-campo="saiuMaterial"]'); await p.click('[data-acao="registrar"]');
+    await esperarTexto(p, 'Diga quais materiais saíram.', '#msg');
+    afirmar(movimentos().length === 0, 'a regra de material sem descrição vale antes de guardar: nada subiu');
+    await p.fill('[data-campo="materiais"]', 'Duas caixas de ferramenta'); await p.click('[data-acao="registrar"]'); await esperarTexto(p, 'guardada');
+    await esperarEnvio(); await esperarEnvio();
     await p.waitForFunction(function () { return /enviado/.test((document.getElementById('ultimos') || {}).textContent || ''); }, null, { timeout: 15000 });
-    var m = S.pedidos.filter(function (c) { return c.acao === 'portariaMovimento'; });
-    afirmar(m.length === 2, 'o servidor ocupado fez a fila tentar de novo, uma vez a mais: ' + m.length);
-    afirmar(m[0].registro.id === m[1].registro.id && /^por-/.test(m[0].registro.id), 'a chave contra duplicidade é a mesma nas duas tentativas: ' + m.map(function (c) { return c.registro.id; }).join(' / '));
+    var m = movimentos();
+    afirmar(m.length === 2 && m[0].chaveAparelho === m[1].chaveAparelho && /^[A-Za-z0-9_-]{8,80}$/.test(m[0].chaveAparelho), 'o servidor ocupado fez a fila tentar de novo com a MESMA chaveAparelho (8 a 80 caracteres): ' + m.map(function (c) { return c.chaveAparelho; }).join(' / '));
     var g = m[1];
-    afirmar(g.sessao === 'sp-1' && g.registro.tipo === 'SAIDA' && g.registro.placa === 'ABC1D23' && g.registro.base === 'DOU' && g.registro.daLista === true && !!g.registro.aparelhoEm && !!g.registro.carimbo && g.registro.carimbo.feitoPor.matricula === '99901', 'o registro devia levar sessão, tipo, placa normalizada, base, hora do aparelho e carimbo: ' + JSON.stringify(g.registro));
-    afirmar(g.registro.estado === undefined && g.registro.ultimoErro === undefined, 'o estado da fila fica no celular, não vai ao servidor');
+    afirmar(g.sessao === 'sp-1' && g.tipo === 'Saída' && g.placa === 'ABC1D23' && g.km === 12345 && g.combustivel === 'Cheio' && g.saiuMaterial === true && g.materiais === 'Duas caixas de ferramenta', 'o corpo devia ter só os campos do contrato: ' + JSON.stringify(g));
+    afirmar(g.base === undefined && g.data === undefined && g.hora === undefined && g.registro === undefined && g.id === undefined, 'base, data, hora e quem registrou não vão: ' + JSON.stringify(Object.keys(g)));
     // O mesmo carro, o mesmo sentido, minutos depois: pergunta antes de gravar de novo.
-    var antes = S.pedidos.filter(function (c) { return c.acao === 'portariaMovimento'; }).length;
-    await p.click('[data-tipo="SAIDA"]'); await p.fill('[data-campo="placa"]', 'ABC1D23'); await p.click('[data-acao="registrar"]');
+    var antes = movimentos().length;
+    await p.click('[data-tipo="Saída"]'); await p.fill('[data-campo="placa"]', 'ABC1D23'); await p.click('[data-acao="registrar"]');
     await esperarTexto(p, 'Registrar de novo?');
-    afirmar(S.pedidos.filter(function (c) { return c.acao === 'portariaMovimento'; }).length === antes, 'a pergunta do carro repetido não pode mandar nada ao servidor');
+    afirmar(movimentos().length === antes, 'a pergunta do carro repetido não pode mandar nada ao servidor');
     await p.click('[data-acao="cancelarRepetido"]');
-    // Placa fora da lista passa, marcada: o carro de visita não pode ficar sem registro.
-    await p.fill('[data-campo="placa"]', 'QQQ0A00'); await p.click('[data-tipo="ENTRADA"]'); await p.click('[data-acao="registrar"]');
-    await p.waitForFunction(function (n) { return document.querySelectorAll('#ultimos .por-linha').length >= n; }, 2, { timeout: 10000 });
-    await p.waitForFunction(function () { return !/esperando para enviar/.test(document.body.innerText); }, null, { timeout: 15000 });
-    var v = S.pedidos.filter(function (c) { return c.acao === 'portariaMovimento'; }).pop();
-    afirmar(v.registro.placa === 'QQQ0A00' && v.registro.daLista === false && v.registro.tipo === 'ENTRADA', 'placa fora da lista sobe marcada daLista:false: ' + JSON.stringify(v.registro));
+    // Recusa de regra da Frota: sai da fila, vira aviso com a frase dela, e NUNCA é reenviada.
+    await p.fill('[data-campo="placa"]', 'QQQ0A00'); await p.click('[data-tipo="Entrada"]'); await p.click('[data-acao="registrar"]'); await esperarTexto(p, 'guardada');
+    await esperarEnvio(); await esperarEnvio(); await esperarEnvio();
+    await esperarTexto(p, 'Não achei a placa QQQ0A00', '#corpo');
+    afirmar(/foi recusado e não vai mais ser enviado/.test(await p.textContent('#corpo')), 'a recusa definitiva avisa o vigia');
+    afirmar(movimentos().filter(function (c) { return c.placa === 'QQQ0A00'; }).length === 1, 'a recusa com código não pode ser reenviada: ' + movimentos().filter(function (c) { return c.placa === 'QQQ0A00'; }).length);
+    await p.click('[data-acao="entendi"]'); await p.waitForFunction(function () { return !document.querySelector('[data-recusado]'); }, null, { timeout: 10000 });
+    // O "não" sem código tem teto: para de subir e avisa.
+    await p.fill('[data-campo="placa"]', 'TTT1B11'); await p.click('[data-tipo="Entrada"]'); await p.click('[data-acao="registrar"]'); await esperarTexto(p, 'guardada');
+    for (var k = 0; k < 14; k++) await esperarEnvio();
+    var teto = movimentos().filter(function (c) { return c.placa === 'TTT1B11'; }).length;
+    afirmar(teto === 12, 'o servidor que só diz "não" sem código recebe no máximo 12 tentativas, e recebeu ' + teto);
+    await esperarTexto(p, 'não aceitou depois de 12 tentativas', '#corpo');
     await a.ctx.close();
     // Quem não tem a função não vê o botão.
     var y = loginComAna({ modulos: [Object.assign({}, POR, { perfil: 'ENCARREGADO' })] }), b = await abrir(y.L, { servidor: novoServidor() }), q = b.page;
