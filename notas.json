@@ -1,6 +1,8 @@
 {
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
+    { "titulo": "App 1.29.9 · 30/11/2026", "itens": [
+      "Se o app pedir o CPF de novo logo depois de você entrar, agora ele diz que foi logo depois da entrada e guarda o motivo, para a administração achar a causa. A tela da Portaria (entrada e saída de veículos) chega só para quem é vigia." ] },
     { "titulo": "App 1.29.8 · 30/11/2026", "itens": [
       "O botão \"Diário da equipe\" voltou para o Acesso rápido de quem tem esse acesso na Operação: ele abre o sistema novo da Operação, o mesmo do cartão em Sistemas completos." ] },
     { "titulo": "App 1.29.7 · 30/11/2026", "itens": [
