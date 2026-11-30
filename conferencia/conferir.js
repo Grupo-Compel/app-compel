@@ -243,6 +243,14 @@ function lerBlocos(raiz) {
       var rs = lerResumos(linhas); if (linhas && rs.erro) anotar(rr, rs.erro);
       envia = { etiqueta: v.etiqueta, app: v.app, script: base + v.script, resumos: rs.lista };
     }
+    /* O módulo no servidor novo tem dois endereços (a porta do bloco e o sistema inteiro) e a grade tem uma célula só (30/11/2026):
+       o bloco declara os dois CAMINHOS, nunca o servidor, que continua vindo do login. */
+    var sistemaNovo = null;
+    if (d.sistemaNoServidorNovo !== undefined) {
+      var sn = d.sistemaNoServidorNovo || {}, caminhoBom = function (c) { return typeof c === 'string' && /^\/[A-Za-z0-9._\/-]{1,78}$/.test(c) && c.indexOf('//') < 0 && c.indexOf('..') < 0; };
+      if (!caminhoBom(sn.porta) || !caminhoBom(sn.abre)) anotar(rel, '"sistemaNoServidorNovo" leva "porta" (o caminho que o login traz para o bloco) e "abre" (o caminho do sistema inteiro): só caminhos, começando por "/", sem endereço de servidor');
+      else sistemaNovo = { porta: sn.porta, abre: sn.abre };
+    }
     var posta = null;
     if (d.posta !== undefined) {
       var w = d.posta || {};
@@ -259,6 +267,7 @@ function lerBlocos(raiz) {
                   entrada: celular ? base + d.entrada : '', arquivos: celular ? arquivos.map(function (a) { return base + a; }) : [],
                   cache: celular ? d.cache : '', envia: envia ? { etiqueta: envia.etiqueta, app: envia.app, script: envia.script } : null,
                   posta: posta ? { app: posta.app } : null,
+                  sistemaNovo: sistemaNovo,
                   resumo: (envia || posta || { resumos: [] }).resumos[0] || '', resumos: (envia || posta || { resumos: [] }).resumos, atalhos: atalhos, completo: Array.isArray(d.completo) ? d.completo : null });
   });
   return { blocos: blocos, achados: achados };

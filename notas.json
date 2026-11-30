@@ -1,6 +1,8 @@
 {
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
+    { "titulo": "App 1.29.7 · 30/11/2026", "itens": [
+      "Preparação para o Financeiro passar para o servidor novo: o cartão de Sistemas completos vai abrir o sistema inteiro, e a tela de prestar conta continua no app. Nada muda na tela agora." ] },
     { "titulo": "App 1.29.6 · 30/11/2026", "itens": [
       "Quando um sistema muda de lugar e a tela não consegue falar com ele, o app agora diz para você entrar de novo (CPF e senha, com sinal) para pegar o endereço novo." ] },
     { "titulo": "App 1.29.5 · 30/11/2026", "itens": [

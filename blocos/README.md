@@ -55,6 +55,8 @@ novo. **Regra: um resumo só**: um segundo seria uma segunda porta (carta nº 8 
 
 **Condição da virada de um bloco COM fila** (Operação, Segurança; Revisão → App nº 7, 30/11/2026): no instante em que o login traz o endereço novo, a fila que estava guardada no celular vai ao servidor novo, levando a sessão, o token e os ids de foto do servidor antigo. Nada apaga o diário do celular, mas a resposta do servidor novo decide o que acontece com ele. Por isso o servidor novo precisa aceitar o mesmo corpo do envio e, para sessão ou token que não conhece, responder `semSessao` (o bloco guarda e pede entrada de novo), **nunca** `erros` nem `desligado`: o primeiro faz o registro virar "recusado" e o segundo desliga o celular até um código novo (`blocos/operacao/fila.js`). Quem vira o servidor confere isso antes do T0.
 
+**Um url só por módulo na grade, dois endereços no servidor novo** (30/11/2026): no servidor novo o módulo tem a porta do bloco e o sistema inteiro em caminhos diferentes, e a `MODULOS` tem uma célula de endereço. O bloco declara os dois caminhos em `bloco.json`, `"sistemaNoServidorNovo": { "porta": "/financeiro/api/app", "abre": "/financeiro/entrar" }`: só caminhos, nunca o servidor (a conferência recusa endereço). Quando o `url` que o login traz termina exatamente na `porta`, o cartão de "Sistemas completos" abre `origem + abre`, com o token no fragmento `#t=`; qualquer outro `url` (o do Apps Script) abre como sempre, com `?t=`. A porta e o resumo do bloco continuam sendo o `url` do login.
+
 Para calcular o resumo: `printf '%s' 'https://script.google.com/macros/s/…/exec' | sha256sum` (o endereço inteiro,
 sem quebra de linha no fim). O endereço não entra no repositório; só o resumo.
 

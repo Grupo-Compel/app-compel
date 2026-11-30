@@ -81,7 +81,13 @@ function cascaAbrirComToken(pessoaGuardada, modulo, url, janela) {
     /* O endereço do login para a OPERACAO é o da tela web (/operacao/entrar, sessão por cookie). O app de celular da Operação mora
        noutro caminho do mesmo servidor, e esse caminho é constante do app (config/modo.js, Linha, 29/11/2026): só o servidor
        (a origem) vem do login, e nenhum endereço entra no repositório. */
+    /* O módulo que já está no servidor novo tem UM url na grade, e ele é o da porta do bloco; o sistema inteiro mora noutro caminho do
+       mesmo servidor, que o bloco declara (sistemaNoServidorNovo). Só vale quando o url do login termina exatamente na porta: o url
+       do Apps Script não termina, e abre como sempre. O token vai no fragmento (decisão nº 38), como na Operação. */
+    var bloco = typeof cascaBlocoDoModulo === 'function' ? cascaBlocoDoModulo(modulo) : null, sn = bloco && bloco.sistemaNovo, noServidorNovo = false;
+    if (sn) { try { noServidorNovo = new URL(url).pathname === sn.porta; } catch (e) { noServidorNovo = false; } }
     var destino = noFragmento ? new URL(url).origin + CAMINHO_DO_CELULAR_DA_OPERACAO + '#t=' + encodeURIComponent(t.token)
+      : noServidorNovo ? new URL(url).origin + sn.abre + '#t=' + encodeURIComponent(t.token)
       : url + (url.indexOf('?') >= 0 ? '&' : '?') + 't=' + encodeURIComponent(t.token);
     if (janela) janela.location.href = destino; else location.href = destino;
     return { ok: true };

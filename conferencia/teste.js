@@ -115,6 +115,11 @@ var casos = [
   { nome: 'resumo com três valores (uma terceira porta)', arquivos: com({ 'blocos/operacao/servidor.sha256': RESUMO + 'b'.repeat(64) + '\n' + 'c'.repeat(64) + '\n' }), regras: [4] },
   { nome: 'o mesmo resumo duas vezes', arquivos: com({ 'blocos/operacao/servidor.sha256': RESUMO + RESUMO }), regras: [4] },
   { nome: 'dois resumos, um deles que não é SHA-256', arquivos: com({ 'blocos/operacao/servidor.sha256': RESUMO + 'abc\n' }), regras: [4] },
+  // O módulo no servidor novo: o bloco declara só os CAMINHOS da porta e do sistema (casca 1.29.7); servidor nunca.
+  { nome: 'sistemaNoServidorNovo só com caminhos passa', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ sistemaNoServidorNovo: { porta: '/financeiro/api/app', abre: '/financeiro/entrar' } }) }), regras: [] },
+  { nome: 'sistemaNoServidorNovo com endereço de servidor', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ sistemaNoServidorNovo: { porta: 'https://servidor.exemplo.com/api/app', abre: '/financeiro/entrar' } }) }), regras: [4] },
+  { nome: 'sistemaNoServidorNovo com caminho de barra dupla', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ sistemaNoServidorNovo: { porta: '//servidor.exemplo.com/api', abre: '/financeiro/entrar' } }) }), regras: [4] },
+  { nome: 'sistemaNoServidorNovo sem o caminho do sistema', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ sistemaNoServidorNovo: { porta: '/financeiro/api/app' } }) }), regras: [4] },
   { nome: 'resumo que não é SHA-256', arquivos: com({ 'blocos/operacao/servidor.sha256': 'abc\n' }), regras: [4] },
   { nome: 'envio sem o app que o servidor espera', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ envia: { etiqueta: 'enviar-diarios', script: 'fila.js' } }) }), regras: [4] },
   { nome: 'arquivo de envio fora da lista', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ envia: { etiqueta: 'enviar-diarios', app: 'campo', script: 'envio.js' } }), 'blocos/operacao/envio.js': '//' }), regras: [4] },

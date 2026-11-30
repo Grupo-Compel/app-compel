@@ -77,6 +77,8 @@ function prepararSite() {
   var terceiro = path.join(raiz, 'blocos', 'terceiro'); fs.mkdirSync(terceiro, { recursive: true });
   fs.writeFileSync(path.join(terceiro, 'bloco.json'), JSON.stringify({ nome: 'Terceiro', dono: 'App Compel (só na bateria)', especie: 'ambas', quemVe: ['SUPERVISOR'],
     servidor: 'TERCEIRO', versao: '1', entrada: 'index.html', arquivos: ['index.html', 'tela.js'], cache: 'terceiro-bloco-',
+    // O endereço do módulo no servidor novo é o do BLOCO (a porta); o do sistema inteiro é outro caminho do mesmo servidor (T81).
+    sistemaNoServidorNovo: { porta: '/terceiro/api/app', abre: '/terceiro/entrar' },
     atalhos: [{ id: 'diario', nome: 'Diário da equipe', perfis: ['*'] }], completo: ['SUPERVISOR'] }));
   fs.copyFileSync(path.join(outro, 'index.html'), path.join(terceiro, 'index.html'));
   fs.writeFileSync(path.join(terceiro, 'tela.js'), fs.readFileSync(path.join(outro, 'tela.js'), 'utf8').replace("Casca.iniciar('outro')", "Casca.iniciar('terceiro')"));
@@ -1683,6 +1685,30 @@ var TESTES = {
     afirmar(/entre de novo/i.test(r.caiu), 'resposta que não chega, com sinal: devia mandar entrar de novo; veio: ' + r.caiu);
     afirmar(r.semSinal === 'Sem sinal.', 'sem sinal a frase não muda; veio: ' + r.semSinal);
     await a.ctx.close();
+  },
+  /* Um url só por módulo na grade (30/11/2026, Financeiro na virada): no servidor novo o módulo tem dois endereços, a porta do bloco
+     (/financeiro/api/app) e o sistema (/financeiro/entrar), e a grade tem uma célula só. O bloco declara os dois CAMINHOS (nunca o
+     servidor): se o url do login termina na porta dele, o cartão abre a origem + o caminho do sistema, com o token no fragmento;
+     qualquer outro url (o do Apps Script) abre como sempre. */
+  T81_cartao_abre_o_sistema_quando_o_url_e_a_porta_do_bloco: async function () {
+    var NOVO = { modulo: 'TERCEIRO', nome: 'Financeiro', url: 'https://modulo.teste.invalid/terceiro/api/app', perfil: 'SUPERVISOR', liberado: true };
+    var x = loginComAna({ modulos: [NOVO] }), a = await abrir(x.L), p = a.page;
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    var aguardar = a.ctx.waitForEvent('page');
+    await p.click('#modulos .n-modulo[data-i="0"]');
+    var janela = await aguardar;
+    await janela.waitForURL(/modulo\.teste\.invalid\/terceiro\/entrar#t=tok-/);
+    afirmar(janela.url().indexOf('?t=') < 0 && janela.url().indexOf('/api/app') < 0, 'no servidor novo o cartão abre o sistema, sem a porta e sem ?t=: ' + janela.url());
+    await janela.close(); await a.ctx.close();
+    // Com o url antigo (Apps Script) o cartão abre como sempre: o url com ?t=.
+    var ANTIGO = Object.assign({}, NOVO, { url: 'https://modulo.teste.invalid/terceiro' });
+    var y = loginComAna({ modulos: [ANTIGO] }), b = await abrir(y.L), q = b.page;
+    await entrarCpf(q, formatado(y.cpf), 'senha-da-ana'); await esperarTexto(q, 'Acesso rápido');
+    var aguardar2 = b.ctx.waitForEvent('page');
+    await q.click('#modulos .n-modulo[data-i="0"]');
+    var janela2 = await aguardar2;
+    await janela2.waitForURL(/modulo\.teste\.invalid\/terceiro\?t=tok-/);
+    await b.ctx.close();
   },
   T73_posicao_do_lancamento_no_carimbo: async function () {
     var OP = { modulo: 'OPERACAO', nome: 'Operação', url: SERVIDOR_OPERACAO, perfil: 'ADMIN', liberado: true };
