@@ -69,6 +69,33 @@ function ctxCom(resposta, chamadas) {
   var res6 = await f.bloco.enviar(ctxCom({ ok: false, sessaoExpirada: true }, []));
   afirmar(f.tabelas.registros.r6.estado === 'guardado' && f.tabelas.config['sessao:000001'].valor === null && res6.pendentes === 1, 'sessão antiga no servidor novo: o registro espera, e a marca de sessão sai para a tela pedir outra');
 
+  // 5. sessão renovada pela sessão do App, sem a tela (1/12/2026): sessaoExpirada → renova uma vez → o MESMO registro vai de novo e sobe.
+  var g = carregar(), r7 = registroNovo('r7'); r7.estado = 'guardado';
+  await g.banco.gravar('registros', r7);
+  var sessaoAtual = 'sessao-antiga', renovou = 0, chamadas7 = [];
+  var ctx7 = { enviadoPor: 'teste', sessaoDe: function () { return Promise.resolve(sessaoAtual); },
+    renovarSessao: function () { renovou++; sessaoAtual = 'sessao-nova'; return Promise.resolve({ ok: true, valeAte: 123, perfil: 'X' }); },
+    postar: function (c) { chamadas7.push(c.acao + ':' + c.sessao); return Promise.resolve(c.sessao === 'sessao-antiga' ? { ok: false, sessaoExpirada: true } : { ok: true }); } };
+  var res7 = await g.bloco.enviar(ctx7);
+  afirmar(g.tabelas.registros.r7.estado === 'enviado' && renovou === 1 && res7.pendentes === 0, 'sessaoExpirada com renovação possível: renova uma vez e o registro sobe sozinho (' + chamadas7.join(', ') + ')');
+  afirmar(g.tabelas.config['sessao:000001'] && g.tabelas.config['sessao:000001'].valor && g.tabelas.config['sessao:000001'].valor.perfil === 'X', 'a marca de sessão da tela fica de pé depois de renovar');
+  // 6. a renovação falha ou o servidor ainda recusa: uma tentativa só por envio, e cai no caminho de antes (espera e apaga a marca)
+  var h = carregar(), r8 = registroNovo('r8'), r9 = registroNovo('r9'); r8.estado = r9.estado = 'guardado'; r9.carimbo.feitoEm = '2026-11-29T11:00:00Z';
+  await h.banco.gravar('registros', r8); await h.banco.gravar('registros', r9); await h.banco.gravar('config', { chave: 'sessao:000001', valor: { valeAte: 1 } });
+  var renovou8 = 0, ctx8 = { enviadoPor: 'teste', sessaoDe: function () { return Promise.resolve('sessao-antiga'); }, renovarSessao: function () { renovou8++; return Promise.resolve({ ok: true, valeAte: 1 }); },
+    postar: function () { return Promise.resolve({ ok: false, sessaoExpirada: true }); } };
+  var res8 = await h.bloco.enviar(ctx8);
+  afirmar(renovou8 === 1 && h.tabelas.registros.r8.estado === 'guardado' && h.tabelas.registros.r9.estado === 'guardado' && h.tabelas.config['sessao:000001'].valor === null, 'se a sessão nova também é recusada: uma tentativa só, e tudo espera como antes (' + renovou8 + ' renovações)');
+  var k = carregar(), r10 = registroNovo('r10'); r10.estado = 'guardado'; await k.banco.gravar('registros', r10);
+  var ctx10 = { enviadoPor: 'teste', sessaoDe: function () { return Promise.resolve('sessao-antiga'); }, renovarSessao: function () { return Promise.resolve({ ok: false }); }, postar: function () { return Promise.resolve({ ok: false, sessaoExpirada: true }); } };
+  await k.bloco.enviar(ctx10);
+  afirmar(k.tabelas.registros.r10.estado === 'guardado' && k.tabelas.config['sessao:000001'].valor === null, 'renovação que não deu: o registro espera e a marca sai, como antes');
+  // 7. sem sessão nenhuma guardada: tenta renovar antes de pedir que a pessoa abra a tela
+  var m = carregar(), r11 = registroNovo('r11'); r11.estado = 'guardado'; await m.banco.gravar('registros', r11);
+  var guardada = '', ctx11 = { enviadoPor: 'teste', sessaoDe: function () { return Promise.resolve(guardada); }, renovarSessao: function () { guardada = 's-nova'; return Promise.resolve({ ok: true }); }, postar: function () { return Promise.resolve({ ok: true }); } };
+  await m.bloco.enviar(ctx11);
+  afirmar(m.tabelas.registros.r11.estado === 'enviado', 'sem sessão guardada e com a sessão do App: renova e envia');
+
   console.log(falhas ? '\n' + falhas + ' falha(s).' : '\nTodos passaram.');
   process.exit(falhas ? 1 : 0);
 })();

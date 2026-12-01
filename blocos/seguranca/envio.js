@@ -125,6 +125,18 @@ cascaBlocoEnvia('seguranca', {
     /* A sessão que o servidor diz vencida (ou cortada) sai do banco do bloco: a tela olha esse registro para saber se
        precisa pedir outra, e sem apagar ela achava que tinha sessão por 30 dias (revisão de 23/10/2026). */
     function sessaoVenceu(mat) { semSessao[mat] = true; resumo.erro = 'A sessão venceu: abra o Segurança com sinal.'; return segGravarConfig('sessao:' + mat, null); }
+    /* Antes de pedir à pessoa que abra a tela, tenta a sessão nova pela sessão do App (ctx.renovarSessao, só quando a casca está na
+       tela; no segundo plano é nulo). Uma vez por matrícula e por envio: cada tentativa gasta um token do Núcleo. Se renovou, o
+       MESMO registro vai de novo agora (o id é o mesmo, o servidor não duplica). Virada da Segurança, 1/12/2026. */
+    var tentouRenovar = {};
+    function renovou(mat) {
+      if (!ctx.renovarSessao || tentouRenovar[mat]) return Promise.resolve(false);
+      tentouRenovar[mat] = true;
+      return Promise.resolve(ctx.renovarSessao(mat)).then(function (n) { return n; }, function () { return { ok: false }; }).then(function (n) {
+        if (n && n.ok === true) return segGravarConfig('sessao:' + mat, { valeAte: n.valeAte, perfil: n.perfil }).then(function () { return true; });
+        return false;
+      });
+    }
     return segEsperando().then(function (fila) {
       var i = 0;
       function proximo() {
@@ -132,16 +144,19 @@ cascaBlocoEnvia('seguranca', {
         var r = fila[i++], mat = r.carimbo.feitoPor.matricula;
         if (semSessao[mat]) return proximo();
         return ctx.sessaoDe(mat).then(function (sessao) {
-          if (!sessao) { semSessao[mat] = true; resumo.erro = 'Falta entrar no Segurança com sinal uma vez (sessão).'; return proximo(); }
+          if (!sessao) return renovou(mat).then(function (ok) {
+            if (ok) { i--; return proximo(); }
+            semSessao[mat] = true; resumo.erro = 'Falta entrar no Segurança com sinal uma vez (sessão).'; return proximo();
+          });
           return segEnviarFotosDe(ctx, r, sessao).then(function (rf) {
-            if (rf.sessaoExpirada) return sessaoVenceu(mat).then(proximo);
+            if (rf.sessaoExpirada) return renovou(mat).then(function (ok) { if (ok) { i--; return proximo(); } return sessaoVenceu(mat).then(proximo); });
             // A foto recusada pela regra (grande demais) não muda na próxima tentativa: o registro inteiro fica recusado,
             // em vez de subir a mesma foto a cada envio gastando o plano de dados (revisão de 23/10/2026).
             if (rf.recusa) { r.estado = 'recusado'; r.ultimoErro = rf.erro; return SEG_BANCO.gravar('registros', r).then(proximo); }
             if (rf.erro) { r.ultimoErro = rf.erro; return SEG_BANCO.gravar('registros', r).then(proximo); }
             var corpo = { acao: 'registro', sessao: sessao, enviadoPor: ctx.enviadoPor, registro: segSemCamposLocais(r) };
             return ctx.postar(corpo).then(function (resp) {
-              if (resp && resp.sessaoExpirada) return sessaoVenceu(mat).then(proximo);
+              if (resp && resp.sessaoExpirada) return renovou(mat).then(function (ok) { if (ok) { i--; return proximo(); } return sessaoVenceu(mat).then(proximo); });
               if (resp && resp.ok) { r.estado = 'enviado'; r.enviadoEm = new Date().toISOString(); r.resposta = segResumoDaResposta(resp); resumo.enviados++; }
               else if (segSoConsulta(resp)) { r.ultimoErro = resp.erro || 'o servidor está só para consulta agora'; resumo.erro = r.ultimoErro; }   // continua guardado, sem contar como erro do registro
               else if (resp && (resp.recusa || resp.permanente)) { r.estado = 'recusado'; r.ultimoErro = resp.erro || 'recusado pelo servidor'; }
