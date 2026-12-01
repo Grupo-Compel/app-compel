@@ -68,6 +68,97 @@ function cascaPedirToken(pessoaGuardada, modulo) {
     return { ok: true, token: r.token };
   }, function () { return { erro: 'Não consegui falar com o login. Tente com sinal melhor.' }; });
 }
+/* A sessão de uma pessoa no servidor de um bloco, nascida do token do Núcleo: o miolo do `sessaoNova` da tela, para a
+   tela e para a renovação sem tela (cascaRenovarSessaoSemTela) usarem o MESMO caminho, com as mesmas conferências. */
+var CASCA_DA_CASCA = ['acao', 'token', 'sessao', 'app', 'versao', 'relogio', 'fuso'];
+function cascaSemSegredos(r) { var c = Object.assign({}, r || {}); delete c.sessao; delete c.token; return c; }
+function cascaAppDoBloco(b) { return b && (b.envia ? b.envia.app : b.posta ? b.posta.app : '') || ''; }
+function cascaSessaoNovaNoServidor(b, pessoaGuardada, mat, extra) {
+  // O endereço é conferido antes de pedir o token: com o resumo errado, nenhum token é gasto nem vai a lugar nenhum.
+  return cascaServidorDe(b).then(function (s) {
+    if (!s.ok) return Object.assign({ ok: false }, s);
+    function tentar(vez) {
+      return cascaPedirToken(pessoaGuardada, b.servidor).then(function (t) {
+        if (t.termo) return { ok: false, termo: true, erro: 'Há um termo da Compel para aceitar. Volte ao Início e toque no sistema por lá.' };
+        if (!t.ok) return Object.assign({ ok: false }, t);
+        var corpo = {};
+        Object.keys(extra || {}).forEach(function (k) { if (CASCA_DA_CASCA.indexOf(k) < 0) corpo[k] = extra[k]; });
+        corpo.acao = 'sessaoDoNucleo'; corpo.token = t.token;
+        return cascaPostar(s.url, corpo, { app: cascaAppDoBloco(b), versao: b.versao }).then(function (r) {
+          // Token já usado ou vencido no caminho (a Operação, carta nº 9): um outro, uma vez só.
+          if (r && r.tokenRecusado && vez === 1) return tentar(2);
+          if (!r || r.ok !== true || !r.sessao) return Object.assign(cascaSemSegredos(r), { ok: false, erro: (r && r.erro) || 'O sistema não abriu a sua entrada.' });
+          // A sessão é guardada pela matrícula de quem entrou no celular. Se o servidor responder por outra
+          // pessoa, guardar faria os registros de uma subirem com a sessão da outra.
+          var devolvida = cascaMatricula(r.matricula !== undefined ? r.matricula : r.mat);
+          if (devolvida && devolvida !== mat) return { ok: false, outraPessoa: true, erro: 'O sistema respondeu com outra pessoa. Nada foi guardado. Avise a administração.' };
+          return cascaGuardarSessaoDoBloco(b.id, mat, r.sessao, r.valeAte).then(function () { return cascaSemSegredos(r); });
+        }, function (e) {
+          return { ok: false, semRede: !!(e && e.rede && !e.comSinal), servidorFora: !!(e && (e.servidor || (e.rede && e.comSinal))), erro: (e && e.msg) || 'Não consegui falar com o sistema.' };
+        });
+      });
+    }
+    return tentar(1);
+  });
+}
+
+/* Renovar a sessão de uma pessoa num bloco SEM a tela do bloco aberta (1/12/2026, virada da Segurança): a fila que o servidor
+   novo recusa por `sessaoExpirada` pede a sessão nova pela sessão do App, que está guardada no celular (a de 30 dias, que
+   vale para pedir token). Só roda onde a casca está carregada (a tela do app); o segundo plano (sw.js) não tem este arquivo
+   e espera a pessoa abrir o app. Gasta um token do Núcleo por chamada, por isso o bloco chama no máximo uma vez por envio. */
+function cascaRenovarSessaoSemTela(b, matricula) {
+  var mat = cascaMatricula(matricula);
+  if (!b || !mat || !cascaAppDoBloco(b)) return Promise.resolve({ ok: false });
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve({ ok: false, semSinal: true });
+  return cascaLer('pessoas').then(function (todas) {
+    var achada = null;
+    Object.keys(todas || {}).forEach(function (k) { var p = todas[k]; if (p && p.sessao && cascaMatricula(p.matricula) === mat) achada = p; });
+    if (!achada) return { ok: false, semSessaoDoApp: true };
+    return cascaSessaoNovaNoServidor(b, achada, mat, {});
+  }).then(function (r) { return r || { ok: false }; }, function () { return { ok: false }; });
+}
+
+/* ---------- a grade de endereços, sem pedir senha (1/12/2026) ----------
+   O endereço de cada módulo chega ao celular na ENTRADA (CPF, senha e sinal). Quando um módulo vira para o servidor novo, quem
+   já estava entrado ficaria no endereço antigo até sair e entrar. A casca pergunta ao login a grade de hoje, com a sessão do
+   aparelho, ao abrir e ao voltar ao app, no máximo uma vez a cada 10 minutos. Regras que não mudam:
+     - só aceita endereço https em script.google.com ou sgi.grupocompel.com.br (o login é o dono dos endereços, mas um
+       defeito ou ataque na resposta não pode mandar o token das pessoas para outro lugar: o token vai no endereço da grade);
+     - resposta que não é JSON válido, recusa, "ação desconhecida" ou grade sem endereço aceitável não mudam NADA, e nunca
+       tiram a pessoa da entrada (sessão cortada de verdade aparece na próxima ação que precisa dela);
+     - o que a grade não menciona fica como está: tirar acesso de alguém continua sendo o login. */
+var CASCA_GRADE_MINUTOS = 10;
+var CASCA_SERVIDORES_ACEITOS = ['script.google.com', 'sgi.grupocompel.com.br'];
+function cascaEnderecoDeModuloAceito(url) {
+  var t = String(url || '').trim();
+  if (!/^https:\/\/[^\s]+$/.test(t)) return '';
+  try {
+    var u = new URL(t);
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return '';
+    return CASCA_SERVIDORES_ACEITOS.indexOf(u.hostname) >= 0 ? t : '';
+  } catch (e) { return ''; }
+}
+function cascaGradeDoLogin(pessoa, agora) {
+  agora = agora || Date.now();
+  if (!pessoa || !pessoa.sessao) return Promise.resolve({ pulou: 'sem sessão' });
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve({ pulou: 'sem sinal' });
+  return cascaLer('gradeEm').then(function (t) {
+    // A tentativa conta mesmo se falhar: login fora do ar não pode ser martelado a cada volta ao app.
+    if (typeof t === 'number' && t <= agora && agora - t < CASCA_GRADE_MINUTOS * 60000) return { pulou: 'recente' };
+    return cascaGravar('gradeEm', agora).then(function () {
+      return cascaPostarAoLogin({ acao: 'modulos', sessao: pessoa.sessao }).then(function (r) {
+        if (!r || r.ok !== true || !Array.isArray(r.modulos)) return { pulou: 'resposta sem grade' };
+        var bons = [];
+        r.modulos.forEach(function (m) {
+          var url = m && typeof m.modulo === 'string' && /^[A-Za-z0-9_]{2,40}$/.test(m.modulo) ? cascaEnderecoDeModuloAceito(m.url) : '';
+          if (url) bons.push(Object.assign({}, m, { url: url }));
+        });
+        return bons.length ? { ok: true, modulos: bons } : { pulou: 'grade sem endereço aceitável' };
+      }, function () { return { pulou: 'sem resposta' }; });
+    });
+  }).catch(function () { return { pulou: 'erro' }; });
+}
+
 function cascaAbrirComToken(pessoaGuardada, modulo, url, janela) {
   var fechar = function (r) { if (janela) janela.close(); return r; };
   if (!url || !/^https:\/\/\S+$/.test(url)) return Promise.resolve(fechar({ erro: 'O endereço deste sistema está com defeito na planilha. Avise a administração.' }));
@@ -412,32 +503,7 @@ function cascaDesenharBarra() {
       if (!appDoBloco(b)) return Promise.resolve({ ok: false, erro: 'Este bloco não tem servidor para entrar.' });
       if (!mat) return Promise.resolve({ ok: false, semMatricula: true, erro: 'O seu cadastro não tem matrícula, e este sistema precisa dela. Avise a administração.' });
       if (navigator.onLine === false) return Promise.resolve({ ok: false, semSinal: true, erro: 'Sem sinal: a entrada neste sistema precisa de sinal.' });
-      // O endereço é conferido antes de pedir o token: com o resumo errado, nenhum token é gasto nem vai a lugar nenhum.
-      return cascaServidorDe(b).then(function (s) {
-        if (!s.ok) return Object.assign({ ok: false }, s);
-        function tentar(vez) {
-          return cascaPedirToken(estado.guardada, b.servidor).then(function (t) {
-            if (t.termo) return { ok: false, termo: true, erro: 'Há um termo da Compel para aceitar. Volte ao Início e toque no sistema por lá.' };
-            if (!t.ok) return Object.assign({ ok: false }, t);
-            var corpo = {};
-            Object.keys(extra || {}).forEach(function (k) { if (DA_CASCA.indexOf(k) < 0) corpo[k] = extra[k]; });
-            corpo.acao = 'sessaoDoNucleo'; corpo.token = t.token;
-            return cascaPostar(s.url, corpo, { app: appDoBloco(b), versao: b.versao }).then(function (r) {
-              // Token já usado ou vencido no caminho (a Operação, carta nº 9): um outro, uma vez só.
-              if (r && r.tokenRecusado && vez === 1) return tentar(2);
-              if (!r || r.ok !== true || !r.sessao) return Object.assign(semSegredos(r), { ok: false, erro: (r && r.erro) || 'O sistema não abriu a sua entrada.' });
-              // A sessão é guardada pela matrícula de quem entrou no celular. Se o servidor responder por outra
-              // pessoa, guardar faria os registros de uma subirem com a sessão da outra.
-              var devolvida = cascaMatricula(r.matricula !== undefined ? r.matricula : r.mat);
-              if (devolvida && devolvida !== mat) return { ok: false, outraPessoa: true, erro: 'O sistema respondeu com outra pessoa. Nada foi guardado. Avise a administração.' };
-              return cascaGuardarSessaoDoBloco(b.id, mat, r.sessao, r.valeAte).then(function () { return semSegredos(r); });
-            }, function (e) {
-              return { ok: false, semRede: !!(e && e.rede && !e.comSinal), servidorFora: !!(e && (e.servidor || (e.rede && e.comSinal))), erro: (e && e.msg) || 'Não consegui falar com o sistema.' };
-            });
-          });
-        }
-        return tentar(1);
-      });
+      return cascaSessaoNovaNoServidor(b, estado.guardada, mat, extra);
     },
     /* Um pedido da TELA do bloco ao servidor dele, fora da fila: o "ligar" do celular, o pacote do dia, o documento da
        obra (o bloco da Operação, 27/10/2026; o FRONTEIRA §5.5 deixava este serviço para quando a Operação entrasse).

@@ -14,7 +14,7 @@
  */
 'use strict';
 
-var VERSAO_APP = '1.29.9 (30/11/2026)';
+var VERSAO_APP = '1.30.0 (01/12/2026)';
 var CASCA_BANCO = 'app-compel-casca';    // o banco da casca; o de cada bloco é do bloco, e a casca nunca o apaga
 var FUSO_PADRAO = 'America/Sao_Paulo';   // pessoa sem base cai aqui (carta nº 9 do Núcleo): é o fuso que termina o dia primeiro
 var CASCA_ESPERA_DO_ENVIO_MS = 90000;    // o mesmo do campo/: o Apps Script frio com foto passa de 30 s em rede fraca
@@ -269,7 +269,9 @@ function cascaEnviar(id, enviadoPor) {
       var ctx = {
         servidor: s.url, enviadoPor: enviadoPor || '',
         postar: function (corpo, ms) { return cascaPostar(s.url, corpo, { app: b.envia.app, versao: b.versao, ms: ms }); },
-        sessaoDe: function (matricula) { return cascaSessaoDoBloco(id, matricula); }
+        sessaoDe: function (matricula) { return cascaSessaoDoBloco(id, matricula); },
+        /* Sessão nova sem a tela do bloco (só onde a casca está carregada; no segundo plano é nulo e o bloco espera). */
+        renovarSessao: typeof cascaRenovarSessaoSemTela === 'function' ? function (matricula) { return cascaRenovarSessaoSemTela(b, matricula); } : null
       };
       return Promise.resolve(f.enviar(ctx)).then(function (r) { return r || {}; }, function (e) {
         // A exceção do bloco não pode derrubar a fila da casca: vira o erro do resumo, e o que não subiu espera.
