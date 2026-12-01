@@ -162,6 +162,12 @@ function novoLogin() {
         if (p.senha !== corpo.senha) return { ok: false, erro: 'CPF ou senha não conferem.' };
         return L.resposta(p);
       // Sem sessão e sem CPF (entrega 62). `pedeNovo` indefinido = o login antigo, que não conhece a ação.
+      // A grade de endereços de hoje, pela sessão do aparelho, sem senha (1/12/2026). `gradeModulos` indefinido = o login antigo,
+      // que não conhece a ação. Sessão cortada responde pedirCpf, como as outras.
+      case 'modulos':
+        if (L.gradeModulos === undefined) return { ok: false, erro: 'Ação desconhecida.' };
+        if (!p || L.gradeCortada) return { ok: false, pedirCpf: true, entrarDeNovo: false, erro: 'Este celular foi desligado. Entre com o CPF.' };
+        return { ok: true, modulos: L.gradeModulos };
       case 'loginPedeMatricula':
         if (L.pedeNovo === undefined) return { ok: false, erro: 'Ação desconhecida.' };
         return { ok: true, pede: L.pedeNovo };
@@ -271,6 +277,8 @@ async function abrir(L, op) {
       var corpo = JSON.parse(r.request().postData() || '{}'), resposta = L.atender(corpo);
       // O relato gravado e a resposta perdida no caminho (casca 1.10): o login atende, e o app não recebe nada.
       if (L.cortarRelato && corpo.acao === 'enviarRelato') return r.abort('failed');
+      // A grade que chega como página (a tela de login do Google, um 404 em HTML): não é JSON.
+      if (L.paginaNoLugarDaGrade && corpo.acao === 'modulos') return r.fulfill({ status: 200, contentType: 'text/html', body: '<html>Fazer login</html>' });
       r.fulfill({ contentType: 'application/json', body: JSON.stringify(resposta) });
     });
     await ctx.route('https://modulo.teste.invalid/**', function (r) { r.fulfill({ contentType: 'text/html', body: '<p>módulo</p>' }); });
@@ -2573,6 +2581,68 @@ var TESTES = {
     await b.ctx.close();
   },
   /* A aba "Dúvidas" (casca 1.24.0; Dalton, 14/11/2026): só para quem tem o módulo SUPORTE liberado; abre o bloco dele. */
+  /* A grade de endereços sem pedir senha (1/12/2026, pedido da Linha, virada da Segurança): ao abrir o app, com a entrada de hoje e
+     sinal, a casca pergunta ao login a grade e guarda os endereços novos. Nada disso pode apagar endereço nem derrubar a entrada. */
+  T87_grade_de_enderecos_ao_abrir_sem_pedir_senha: async function () {
+    var x = loginComAna(), a = await abrir(x.L), p = a.page;
+    function pedidosDaGrade() { return x.L.pedidos.filter(function (q) { return q.acao === 'modulos'; }); }
+    async function ate(cond, ms) { var fim = Date.now() + (ms || 4000); while (Date.now() < fim) { if (cond()) return true; await new Promise(function (r) { setTimeout(r, 100); }); } return false; }
+    function estado() { return p.evaluate(function () { return Promise.all([cascaLer('pessoas'), cascaLer('enderecos')]).then(function (v) { var m = {}; Object.keys(v[0] || {}).forEach(function (k) { (v[0][k].modulos || []).forEach(function (o) { m[o.modulo] = o.url; }); }); return { modulos: m, enderecos: v[1] || {} }; }); }); }
+    async function reabrir(zerar) { if (zerar) await p.evaluate(function () { return cascaGravar('gradeEm', 0); }); await p.reload(); await esperarTexto(p, 'Olá, Ana'); }
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
+    var antes = await estado();
+    // (1) o login antigo não conhece a ação: nada muda e a pessoa continua entrada
+    await reabrir(true);
+    afirmar(await ate(function () { return pedidosDaGrade().length >= 1; }), 'ao abrir, a casca pergunta a grade ao login');
+    afirmar(pedidosDaGrade()[0].sessao && !pedidosDaGrade()[0].cpf && !pedidosDaGrade()[0].senha, 'a pergunta leva a sessão do aparelho, nunca CPF nem senha: ' + JSON.stringify(pedidosDaGrade()[0]));
+    var d1 = await estado();
+    afirmar(JSON.stringify(d1) === JSON.stringify(antes), 'ação desconhecida: nenhum endereço muda');
+    // (2) uma grade com um endereço bom e três que não podem ser aceitos
+    x.L.gradeModulos = [
+      { modulo: 'TREINAMENTO', nome: 'Treinamentos', url: 'https://sgi.grupocompel.com.br/treino/api/app', perfil: 'ALUNO', liberado: true },
+      { modulo: 'PRODUCAO', nome: 'Operação', url: 'https://evil.teste.invalid/x', perfil: 'ENCARREGADO', liberado: true },
+      { modulo: 'FINANCEIRO', nome: 'Financeiro', url: 'http://script.google.com/macros/s/x/exec', perfil: 'CONSULTA', liberado: true },
+      { modulo: 'BENEFICIOS', nome: 'Benefícios', url: 'https://script.google.com@evil.teste.invalid/x', perfil: 'CONSULTA', liberado: true }
+    ];
+    await reabrir(true);
+    await ate(function () { return pedidosDaGrade().length >= 2; });
+    var d2; await ate(function () { return true; }, 1);
+    for (var i = 0; i < 30; i++) { d2 = await estado(); if (d2.modulos.TREINAMENTO === 'https://sgi.grupocompel.com.br/treino/api/app' && d2.enderecos.TREINAMENTO === d2.modulos.TREINAMENTO) break; await new Promise(function (r) { setTimeout(r, 100); }); }
+    afirmar(d2.modulos.TREINAMENTO === 'https://sgi.grupocompel.com.br/treino/api/app' && d2.enderecos.TREINAMENTO === 'https://sgi.grupocompel.com.br/treino/api/app', 'o endereço aceito entra no cartão e na lista guardada: ' + JSON.stringify(d2) + ' pedidos=' + pedidosDaGrade().length);
+    afirmar(d2.modulos.PRODUCAO === antes.modulos.PRODUCAO && d2.modulos.FINANCEIRO === antes.modulos.FINANCEIRO && d2.modulos.BENEFICIOS === antes.modulos.BENEFICIOS, 'servidor fora da lista, http e usuário@servidor não entram: ' + JSON.stringify(d2.modulos));
+    afirmar(d2.enderecos.PRODUCAO === antes.enderecos.PRODUCAO && !/evil/.test(JSON.stringify(d2.enderecos)), 'nenhum endereço recusado foi guardado na lista');
+    // (3) no máximo uma vez a cada 10 minutos
+    var n = pedidosDaGrade().length; await reabrir(false); await new Promise(function (r) { setTimeout(r, 800); });
+    afirmar(pedidosDaGrade().length === n, 'dentro de 10 minutos a casca não pergunta de novo');
+    // (4) resposta que não é JSON (página do Google): nada muda, e a pessoa continua entrada
+    var guardado = JSON.stringify(await estado());
+    x.L.paginaNoLugarDaGrade = true; var m = pedidosDaGrade().length; await reabrir(true); await ate(function () { return pedidosDaGrade().length > m; }); await new Promise(function (r) { setTimeout(r, 500); });
+    afirmar(JSON.stringify(await estado()) === guardado, 'resposta que não é JSON não apaga nem muda endereço');
+    x.L.paginaNoLugarDaGrade = false;
+    // (5) sessão recusada (pedirCpf): a pessoa NÃO é deslogada por causa da grade
+    // Só a grade recusa a sessão (as outras ações do app seguem normais): o que se prova é que a grade sozinha não desloga.
+    x.L.gradeCortada = true;
+    m = pedidosDaGrade().length; await reabrir(true); await ate(function () { return pedidosDaGrade().length > m; }); await new Promise(function (r) { setTimeout(r, 500); });
+    afirmar(/Olá, Ana/.test(await p.textContent('#corpo')) && JSON.stringify(await estado()) === guardado, 'sessão recusada na grade: nada muda e a pessoa continua no Início');
+    afirmar(!!(await p.evaluate(function () { return cascaLer('atual'); })), 'sessão recusada na grade: a entrada guardada da pessoa continua lá (a grade não desloga)');
+    await a.ctx.close();
+  },
+  /* A sessão do bloco renovada sem a tela do bloco (1/12/2026): pela sessão do aparelho, que está guardada no celular. */
+  T88_renovar_sessao_do_bloco_sem_a_tela: async function () {
+    var S = novoServidor(), x = anaComExemplo(), a = await abrir(x.L, { servidor: S });
+    S.responder = function (c) { return c.acao === 'sessaoDoNucleo' ? { ok: true, sessao: 'sb-renovada', valeAte: Date.now() + 864e5, matricula: '099901' } : { ok: true }; };
+    await entrarNoExemplo(a, x);
+    var mat = await a.page.evaluate(function () { return cascaLer('pessoas').then(function (t) { return cascaMatricula(t[Object.keys(t)[0]].matricula); }); });
+    var r = await a.page.evaluate(function (m) { return cascaRenovarSessaoSemTela(cascaBloco('exemplo'), m); }, mat);
+    afirmar(r.ok === true && r.sessao === undefined, 'a sessão nova nasce pela sessão do aparelho, sem segredo na resposta: ' + JSON.stringify(r));
+    afirmar(S.pedidos.filter(function (p) { return p.acao === 'sessaoDoNucleo'; }).length === 1 && x.L.pedidos.filter(function (p) { return p.acao === 'token'; }).length === 1, 'um token, um pedido ao servidor do bloco');
+    afirmar((await a.page.evaluate(function (m) { return cascaSessaoDoBloco('exemplo', m); }, mat)) === 'sb-renovada', 'a sessão fica guardada pela matrícula');
+    // quem não entrou neste celular não tem sessão do aparelho aqui: não se gasta token nem se fala com o servidor
+    var antes = x.L.pedidos.length;
+    var r2 = await a.page.evaluate(function () { return cascaRenovarSessaoSemTela(cascaBloco('exemplo'), '777777'); });
+    afirmar(r2.ok === false && x.L.pedidos.length === antes, 'matrícula que não entrou neste celular: nada é pedido');
+    await a.ctx.close();
+  },
   T63_aba_duvidas_so_para_quem_tem_o_suporte: async function () {
     var SUP = { modulo: 'SUPORTE', nome: 'Dúvidas', url: SERVIDOR_OUTRO, perfil: 'COLABORADOR', liberado: true };
     var x = loginComAna({ modulos: [SUP] }), a = await abrir(x.L, { largura: 360 }), p = a.page;

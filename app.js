@@ -685,6 +685,43 @@ function enviarOQueEspera(motivo) {
     return enviarBloco(b.id, motivo);
   }));
 }
+/* A grade de endereços de hoje, sem pedir senha (1/12/2026): ao abrir o app e ao voltar a ele, com a entrada de hoje e sinal,
+   pergunta ao login (casca.js, cascaGradeDoLogin: no máximo a cada 10 minutos, só endereços aceitos, nada muda se a resposta
+   não for uma grade). Assim um módulo que virou para o servidor novo chega a quem já estava entrado, sem sair e entrar.
+   Entra por cima do que a pessoa tem: o que a grade não menciona fica. Se um endereço mudou, a fila que esperava tenta já. */
+function atualizarGrade() {
+  var chave = E.atual && E.atual.chave, p = pessoaAtual();
+  if (!p || !p.sessao || !comSinal() || !entradaValeHoje()) return Promise.resolve(false);
+  return Promise.all([cascaGradeDoLogin(p), cascaLer('enderecos')]).then(function (v) {
+    var g = v[0], antes = v[1] || {};
+    if (!g || !g.ok || !E.atual || E.atual.chave !== chave || !E.pessoas[chave]) return false;
+    var q = E.pessoas[chave], lista = (q.modulos || []).slice(), mudou = false, endereco = false;
+    g.modulos.forEach(function (m) {
+      var i = -1; lista.forEach(function (x, k) { if (x && x.modulo === m.modulo) i = k; });
+      var novo = i < 0 ? m : Object.assign({}, lista[i], m);
+      if (i < 0 || JSON.stringify(novo) !== JSON.stringify(lista[i])) { if (i < 0) lista.push(novo); else lista[i] = novo; mudou = true; }
+      if (antes[m.modulo] !== m.url) endereco = true;
+    });
+    q.modulos = lista;
+    return Promise.all([mudou ? gravarPessoas() : null, cascaGuardarEnderecos(g.modulos)]).then(lerBlocosUsaveis).then(function () {
+      if (mudou) desenharSeLogado();
+      return endereco ? liberarEnderecosMudados().then(function () { return enviarOQueEspera('endereço novo'); }).then(function () { return true; }) : false;
+    });
+  }).catch(function () { return false; });
+}
+/* O "o endereço mudou" do último envio fica gravado e impedia o envio automático e o "Enviar agora" mesmo depois do endereço novo
+   chegar: com o endereço agora conferido, a marca sai. */
+function liberarEnderecosMudados() {
+  return Promise.all(blocosQueEnviam().map(function (b) {
+    var x = E.envio[b.id];
+    if (!x || !x.estado || !x.estado.enderecoMudou) return null;
+    return cascaServidorDe(b).then(function (r) {
+      if (!r || !r.ok) return null;
+      x.estado = Object.assign({}, x.estado, { enderecoMudou: false, erro: '' });
+      return cascaGravar('envio:' + b.id, x.estado);
+    });
+  }));
+}
 function desenharSeLogado() { if (telaLogada()) desenhar(); }
 
 /* ---------- Avisos ---------- */
@@ -1611,7 +1648,7 @@ document.addEventListener('keydown', function (ev) {
 window.addEventListener('online', mudouOSinal);
 window.addEventListener('offline', mudouOSinal);
 // Um celular que fica aberto de um dia para o outro: ao voltar para o app, a entrada é conferida de novo.
-document.addEventListener('visibilitychange', function () { if (!document.hidden && telaLogada() && !entradaValeHoje()) desenhar(); });
+document.addEventListener('visibilitychange', function () { if (!document.hidden && telaLogada()) { if (!entradaValeHoje()) desenhar(); else atualizarGrade(); } });
 
 /* ---------- a versão nova ---------- */
 function registrarServiceWorker() {
@@ -1637,7 +1674,7 @@ function iniciar() {
     perguntarSePedeMatricula();
     // O "!" da faixa das telas dos blocos chega aqui por #relatar (04/11/2026).
     if (location.hash === '#relatar') { try { history.replaceState(null, '', location.pathname); } catch (e) { } if (E.atual && E.relatoLigado) irRelato(); }
-    return carregarEnvioDosBlocos().then(lerEnvio).then(lerBlocosUsaveis).then(function () { return enviarOQueEspera('ao abrir'); });
+    return carregarEnvioDosBlocos().then(lerEnvio).then(lerBlocosUsaveis).then(function () { atualizarGrade(); return enviarOQueEspera('ao abrir'); });
   }, function () {
     $('corpo').innerHTML = '<div class="conteudo"><div class="aviso erro">Este navegador não deixou o app guardar dados (modo anônimo?). Abra o app instalado ou o navegador normal.</div></div>';
   });
