@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Portaria · App Compel</title>
+<!-- Bloco Portaria 0.2.0 (30/11/2026): entrada e saída de veículos pelo celular, no lugar do formulário do Google (que segue em
+     paralelo por duas semanas, decisão do Dalton). O estilo é o da casca; o que o bloco inventou leva o prefixo por- e fica
+     aqui, curto, para não virar uma segunda folha. Campo de texto em 16 px ou mais: abaixo disso o iPhone dá zoom ao tocar. -->
+<link rel="stylesheet" href="../../estilo/fontes.css">
+<link rel="stylesheet" href="../../estilo/nucleo.css">
+<style>
+  .por-h1 { font: 700 24px/1.15 Inter, sans-serif; margin: 6px 0 4px; }
+  .por-sub { color: var(--tinta-media, #5A5C63); font-size: 13px; display: block; margin: 2px 0 8px; }
+  .por-tipos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+  .por-tipo { min-height: 56px; border: 2px solid #D9DBDF; border-radius: 14px; background: #fff; font: 700 17px Inter, sans-serif; color: var(--tinta, #231F20); cursor: pointer; }
+  .por-tipo[aria-pressed="true"] { border-color: var(--vermelho, #ED1C24); background: var(--vermelho-claro, #FDE8E9); }
+  .por-campo { display: block; margin: 12px 0; }
+  .por-campo > span { display: block; font: 600 13px Inter, sans-serif; margin-bottom: 4px; }
+  .por-campo input, .por-campo select, .por-campo textarea { width: 100%; box-sizing: border-box; min-height: 48px; padding: 10px 12px; border: 1.5px solid var(--linha, #E2E4E8); border-radius: var(--raio-p, 10px); font: 17px Inter, sans-serif; color: var(--tinta, #231F20); background: #fff; }
+  .por-campo textarea { min-height: 72px; resize: vertical; }
+  .por-campo input.por-placa { text-transform: uppercase; letter-spacing: 1px; font-weight: 700; }
+  .por-campo input:focus, .por-campo select:focus, .por-campo textarea:focus { outline: none; border-color: var(--vermelho, #ED1C24); box-shadow: 0 0 0 3px var(--vermelho-claro, #FDE8E9); }
+  .por-marca { display: flex; align-items: center; gap: 10px; min-height: 48px; margin: 8px 0; font: 600 15px Inter, sans-serif; }
+  .por-marca input { width: 22px; height: 22px; }
+  .por-linha { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid #ECEEF1; font: 14px Inter, sans-serif; }
+  .por-linha small { display: block; color: var(--tinta-media, #5A5C63); }
+  .por-estado { font: 600 12px Inter, sans-serif; white-space: nowrap; }
+  .por-estado.recusado { color: var(--vermelho-forte, #B80F16); }
+</style>
+</head>
+<body>
+<main class="conteudo" id="corpo">
+  <div class="carregando">Abrindo…</div>
+</main>
+<script src="../../config/login.js"></script>
+<script src="../../servicos.js"></script>
+<script src="../indice.js"></script>
+<script src="../../casca.js"></script>
+<script src="envio.js"></script>
+<script src="tela.js"></script>
+</body>
+</html>
