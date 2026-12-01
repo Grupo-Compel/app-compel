@@ -96,6 +96,19 @@ function ctxCom(resposta, chamadas) {
   await m.bloco.enviar(ctx11);
   afirmar(m.tabelas.registros.r11.estado === 'enviado', 'sem sessão guardada e com a sessão do App: renova e envia');
 
+  // 8. espera de 10 minutos entre renovações, por matrícula (revisão nº 20, leve 1): a tentativa que falhou também conta, e a espera
+  //    passa. Dois envios seguidos pedem UM token; com a última tentativa de 11 minutos atrás, pede de novo.
+  var n8 = carregar(), r12 = registroNovo('r12'); r12.estado = 'guardado'; await n8.banco.gravar('registros', r12);
+  var pedidos12 = 0, ctx12 = { enviadoPor: 'teste', sessaoDe: function () { return Promise.resolve('sessao-antiga'); }, renovarSessao: function () { pedidos12++; return Promise.resolve({ ok: false }); }, postar: function () { return Promise.resolve({ ok: false, sessaoExpirada: true }); } };
+  await n8.bloco.enviar(ctx12); await n8.bloco.enviar(ctx12); await n8.bloco.enviar(ctx12);
+  afirmar(pedidos12 === 1, 'três envios seguidos com a renovação falhando pedem um token só (pediram ' + pedidos12 + ')');
+  await n8.banco.gravar('config', { chave: 'renovouEm:000001', valor: Date.now() - 11 * 60000 });
+  await n8.bloco.enviar(ctx12);
+  afirmar(pedidos12 === 2, 'passados 11 minutos, a renovação tenta de novo (pediram ' + pedidos12 + ')');
+  var outra = registroNovo('r13'); outra.estado = 'guardado'; outra.carimbo.feitoPor = { matricula: '000002' }; await n8.banco.gravar('registros', outra);
+  await n8.bloco.enviar(ctx12);
+  afirmar(pedidos12 === 3, 'a espera é por matrícula: outra pessoa da fila tem a vez dela (pediram ' + pedidos12 + ')');
+
   console.log(falhas ? '\n' + falhas + ' falha(s).' : '\nTodos passaram.');
   process.exit(falhas ? 1 : 0);
 })();

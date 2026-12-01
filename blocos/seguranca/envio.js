@@ -28,6 +28,7 @@
  */
 var SEG_BANCO = cascaBanco('seguranca-bloco', 1, { registros: 'id', fotos: 'id', config: 'chave' });
 var SEG_PACOTE_MINUTOS = 10;
+var SEG_RENOVAR_MINUTOS = 10;   // espera entre duas tentativas de sessão nova pela sessão do App, por matrícula
 var SEG_DIAS_GUARDADOS = 35;   // o enviado fica no celular para o "Meus dados" do mês; depois disso sai
 
 /* O servidor novo, enquanto está em modo "só para consulta" (SEG_SITE_SOMENTE_LEITURA=SIM), recusa o que grava com uma frase. Essa recusa
@@ -129,9 +130,20 @@ cascaBlocoEnvia('seguranca', {
        tela; no segundo plano é nulo). Uma vez por matrícula e por envio: cada tentativa gasta um token do Núcleo. Se renovou, o
        MESMO registro vai de novo agora (o id é o mesmo, o servidor não duplica). Virada da Segurança, 1/12/2026. */
     var tentouRenovar = {};
+    /* Espera de 10 minutos entre tentativas, POR MATRÍCULA e guardada no banco do bloco (revisão nº 20, leve 1, 1/12/2026): sem ela,
+       com o servidor do bloco recusando a sessão (endereço antigo arquivado, servidor novo fora), cada abertura do app, cada "Enviar
+       agora" e cada volta do sinal pedia um token novo ao Núcleo. A hora é gravada ANTES de pedir, como o `gradeEm` da casca: a
+       tentativa que falha também conta. */
     function renovou(mat) {
       if (!ctx.renovarSessao || tentouRenovar[mat]) return Promise.resolve(false);
       tentouRenovar[mat] = true;
+      return segConfig('renovouEm:' + mat).then(function (ultima) {
+        var agora = Date.now();
+        if (typeof ultima === 'number' && ultima <= agora && agora - ultima < SEG_RENOVAR_MINUTOS * 60000) return false;
+        return segGravarConfig('renovouEm:' + mat, agora).then(function () { return tentarRenovar(mat); });
+      });
+    }
+    function tentarRenovar(mat) {
       return Promise.resolve(ctx.renovarSessao(mat)).then(function (n) { return n; }, function () { return { ok: false }; }).then(function (n) {
         if (n && n.ok === true) return segGravarConfig('sessao:' + mat, { valeAte: n.valeAte, perfil: n.perfil }).then(function () { return true; });
         return false;
