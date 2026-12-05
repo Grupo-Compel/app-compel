@@ -4,11 +4,11 @@
   "especie": "ambas",
   "quemVe": ["TODOS"],
   "servidor": "FINANCEIRO",
-  "versao": "0.2.2",
+  "versao": "0.2.3",
   "entrada": "index.html",
   "arquivos": ["index.html", "tela.js"],
   "cache": "financeiro-bloco-",
   "posta": {"app": "financeiro"},
   "sistemaNoServidorNovo": {"porta": "/financeiro/api/app", "abre": "/financeiro/entrar"},
-  "atalhos": [{"id": "prestar", "nome": "Prestar conta de caixa", "icone": "💵", "perfis": ["*"]}]
+  "atalhos": [{"id": "prestar", "nome": "Prestar conta de caixa", "icone": "💵", "perfis": ["*"]}, {"id": "reembolso", "nome": "Gastei do meu bolso", "icone": "🧾", "perfis": ["*"], "tela": "FIN-24"}]
 }
