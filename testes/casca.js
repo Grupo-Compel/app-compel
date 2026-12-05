@@ -1742,6 +1742,19 @@ var TESTES = {
     await q.waitForURL(/\/blocos\/terceiro\/index\.html#ctx=/);
     await b.ctx.close();
   },
+  /* O formato do código de tela (Revisão → Linha nº 352, leve 3): o T89 só prova o código certo. Aqui, o que NÃO pode virar pedaço do
+     endereço: com "&", "#", "/", espaço, minúscula, sem hífen ou longo demais, o atalho abre o sistema sem a tela (o fragmento não ganha
+     parâmetro a mais). */
+  T90_codigo_de_tela_fora_do_formato_nao_entra_no_endereco: async function () {
+    var x = loginComAna({}), a = await abrir(x.L), p = a.page;
+    var r = await p.evaluate(function () {
+      var bons = ['FIN-24', 'TER-24', 'OP-1', 'NUCLEO-999'], maus = ['', 'FIN-24&x=1', 'FIN-24#a', '../FIN-24', 'FIN 24', 'fin-24', 'FIN24', 'FIN-1234', 'FINANCE-24', 'FIN-24' + String.fromCharCode(10)];
+      return { bons: bons.filter(function (t) { return !CASCA_CODIGO_DE_TELA.test(t); }), maus: maus.filter(function (t) { return CASCA_CODIGO_DE_TELA.test(t); }) };
+    });
+    afirmar(r.bons.length === 0, 'códigos certos recusados: ' + JSON.stringify(r.bons));
+    afirmar(r.maus.length === 0, 'códigos fora do formato aceitos: ' + JSON.stringify(r.maus));
+    await a.ctx.close();
+  },
   T81_cartao_abre_o_sistema_quando_o_url_e_a_porta_do_bloco: async function () {
     var NOVO = { modulo: 'TERCEIRO', nome: 'Financeiro', url: 'https://modulo.teste.invalid/terceiro/api/app', perfil: 'SUPERVISOR', liberado: true };
     var x = loginComAna({ modulos: [NOVO] }), a = await abrir(x.L), p = a.page;
