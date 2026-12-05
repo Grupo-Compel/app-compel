@@ -561,7 +561,7 @@ function blocoDeDuvidas() {
   for (var i = 0; i < ms.length; i++) { if (ms[i].modulo === 'SUPORTE' && ms[i].liberado !== false && ms[i].url) { var b = telaDoCelular(ms[i]); if (b) return b; } }
   return null;
 }
-function abrirModulo(i) {
+function abrirModulo(i, tela) {
   var p = pessoaAtual(), m = p && p.modulos[i];
   if (!m || !m.url || m.liberado === false || !/^https:\/\/\S+$/.test(m.url)) return;
   var b = abreNoCelular(m);
@@ -569,7 +569,7 @@ function abrirModulo(i) {
   if (!comSinal()) return mostrarErro('Sem sinal: as telas do sistema só abrem com sinal.');
   var janela = cascaAbrirJanela();
   E.ocupado = true; E.erro = ''; desenhar();
-  return cascaAbrirComToken(p, m.modulo, m.url, janela).then(function (r) {
+  return cascaAbrirComToken(p, m.modulo, m.url, janela, tela).then(function (r) {
     E.ocupado = false;
     if (r.termo) { E.termo = r.termo; return irPara('termo'); }
     if (r.pedirCpf) return exigirEntrada(true, r.erro, 'abrirModulo');
@@ -1059,7 +1059,12 @@ function abrirAtalho(id, atalho) {
   // Operação no modo servidor: o atalho abre o mesmo destino do cartão (o sistema novo, com o token), nunca a tela do bloco antigo.
   var pe = pessoaAtual(), io = b && b.servidor === 'OPERACAO' ? agIndiceDoModulo('OPERACAO') : -1;
   if (pe && io >= 0 && operacaoNoServidor(pe.modulos[io])) return abrirModulo(io);
-  if (!b || !b.entrada || !Array.isArray(b.atalhos) || !b.atalhos.some(function (a) { return a.id === atalho; })) return;
+  /* O atalho com "tela" (casca 1.31.0) é uma tela do sistema novo, e não do bloco (a FIN-24 do Financeiro): com o módulo no servidor
+     novo ele abre o sistema já nela, com o token, como o cartão. Com o módulo ainda no Apps Script, segue para a tela do bloco. */
+  var at = b && Array.isArray(b.atalhos) ? b.atalhos.filter(function (a) { return a.id === atalho; })[0] : null;
+  var im = at && at.tela && b.servidor ? agIndiceDoModulo(b.servidor) : -1;
+  if (pe && im >= 0 && cascaSistemaNovoDe(b.servidor, pe.modulos[im].url)) return abrirModulo(im, at.tela);
+  if (!b || !b.entrada || !at) return;
   /* O `toque` muda a cada toque no cartão e fica igual quando o navegador reabre a página morta (a câmera mata a página no
      Android e o navegador a restaura com o MESMO endereço). O bloco compara com o do rascunho e sabe se é restauração ou
      toque novo, sem depender de o celular contar a reabertura como recarga (carta nº 29 da Segurança, 16/11/2026). */

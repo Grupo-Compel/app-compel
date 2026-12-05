@@ -120,6 +120,11 @@ var casos = [
   { nome: 'sistemaNoServidorNovo com endereço de servidor', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ sistemaNoServidorNovo: { porta: 'https://servidor.exemplo.com/api/app', abre: '/financeiro/entrar' } }) }), regras: [4] },
   { nome: 'sistemaNoServidorNovo com caminho de barra dupla', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ sistemaNoServidorNovo: { porta: '//servidor.exemplo.com/api', abre: '/financeiro/entrar' } }) }), regras: [4] },
   { nome: 'sistemaNoServidorNovo sem o caminho do sistema', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ sistemaNoServidorNovo: { porta: '/financeiro/api/app' } }) }), regras: [4] },
+  // O atalho que abre uma TELA do sistema novo (Financeiro, 05/12/2026: o reembolso FIN-24 no Acesso rápido). Só o código da tela, no
+  // formato do catálogo (FIN-24), e só em bloco que declara o sistema no servidor novo: é lá que a tela mora.
+  { nome: 'atalho com a tela do sistema novo passa', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ sistemaNoServidorNovo: { porta: '/financeiro/api/app', abre: '/financeiro/entrar' }, atalhos: [{ id: 'reembolso', nome: 'Gastei do meu bolso', perfis: ['*'], tela: 'FIN-24' }] }) }), regras: [] },
+  { nome: 'atalho com tela que não é código do catálogo', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ sistemaNoServidorNovo: { porta: '/financeiro/api/app', abre: '/financeiro/entrar' }, atalhos: [{ id: 'reembolso', nome: 'Reembolso', perfis: ['*'], tela: '/financeiro/reembolso' }] }) }), regras: [4] },
+  { nome: 'atalho com tela sem o sistema no servidor novo', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ atalhos: [{ id: 'reembolso', nome: 'Reembolso', perfis: ['*'], tela: 'FIN-24' }] }) }), regras: [4] },
   { nome: 'resumo que não é SHA-256', arquivos: com({ 'blocos/operacao/servidor.sha256': 'abc\n' }), regras: [4] },
   { nome: 'envio sem o app que o servidor espera', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ envia: { etiqueta: 'enviar-diarios', script: 'fila.js' } }) }), regras: [4] },
   { nome: 'arquivo de envio fora da lista', arquivos: com({ 'blocos/operacao/bloco.json': declaracao({ envia: { etiqueta: 'enviar-diarios', app: 'campo', script: 'envio.js' } }), 'blocos/operacao/envio.js': '//' }), regras: [4] },
@@ -176,6 +181,12 @@ casos.forEach(function (c) {
     /var BLOCOS_DO_APP = /.test(texto) && !/\d{4}-\d{2}-\d{2}/.test(texto);
   if (!ok) falhas++;
   console.log((ok ? 'ok    ' : 'FALHOU') + '  índice: monta os blocos com os caminhos da raiz, o resumo, e sem data' + (ok ? '' : ' — ' + JSON.stringify(r)));
+  fs.rmSync(raiz, { recursive: true, force: true });
+  raiz = pasta(com({ 'blocos/operacao/bloco.json': declaracao({ sistemaNoServidorNovo: { porta: '/financeiro/api/app', abre: '/financeiro/entrar' }, atalhos: [{ id: 'reembolso', nome: 'Gastei do meu bolso', perfis: ['*'], tela: 'FIN-24' }] }) })); r = I.montar(raiz);
+  op = r.blocos && r.blocos.filter(function (b) { return b.id === 'operacao'; })[0];
+  ok = !r.erro && op && op.atalhos[0].tela === 'FIN-24';
+  if (!ok) falhas++;
+  console.log((ok ? 'ok    ' : 'FALHOU') + '  índice: o atalho leva a tela do sistema novo' + (ok ? '' : ' — ' + JSON.stringify(r.erro || (op && op.atalhos))));
   fs.rmSync(raiz, { recursive: true, force: true });
   raiz = pasta(sem('blocos/operacao/servidor.sha256')); r = I.montar(raiz);
   ok = !!r.erro && !fs.existsSync(path.join(raiz, 'blocos/indice.js'));

@@ -159,7 +159,18 @@ function cascaGradeDoLogin(pessoa, agora) {
   }).catch(function () { return { pulou: 'erro' }; });
 }
 
-function cascaAbrirComToken(pessoaGuardada, modulo, url, janela) {
+/* O bloco do módulo, quando o url do login é exatamente a porta dele no servidor novo; senão null (o url do Apps Script não termina
+   na porta). Um lugar só para o cartão e para o atalho com "tela" decidirem a mesma coisa. */
+function cascaSistemaNovoDe(modulo, url) {
+  var bloco = typeof cascaBlocoDoModulo === 'function' ? cascaBlocoDoModulo(modulo) : null, sn = bloco && bloco.sistemaNovo;
+  if (!sn) return null;
+  try { return new URL(url).pathname === sn.porta ? sn : null; } catch (e) { return null; }
+}
+/* `tela` (casca 1.31.0, Financeiro 05/12/2026): o código de catálogo de uma tela do sistema novo (ex.: FIN-24), que vai no
+   fragmento junto do token para o sistema abrir já nela. Só no servidor novo e só no formato do catálogo: no Apps Script não
+   há para onde levar, e um valor solto nunca vira pedaço de endereço. */
+var CASCA_CODIGO_DE_TELA = /^[A-Z]{2,6}-\d{1,3}$/;
+function cascaAbrirComToken(pessoaGuardada, modulo, url, janela, tela) {
   var fechar = function (r) { if (janela) janela.close(); return r; };
   if (!url || !/^https:\/\/\S+$/.test(url)) return Promise.resolve(fechar({ erro: 'O endereço deste sistema está com defeito na planilha. Avise a administração.' }));
   if (navigator.onLine === false) return Promise.resolve(fechar({ erro: 'Sem sinal: as telas do sistema só abrem com sinal.' }));
@@ -175,10 +186,9 @@ function cascaAbrirComToken(pessoaGuardada, modulo, url, janela) {
     /* O módulo que já está no servidor novo tem UM url na grade, e ele é o da porta do bloco; o sistema inteiro mora noutro caminho do
        mesmo servidor, que o bloco declara (sistemaNoServidorNovo). Só vale quando o url do login termina exatamente na porta: o url
        do Apps Script não termina, e abre como sempre. O token vai no fragmento (decisão nº 38), como na Operação. */
-    var bloco = typeof cascaBlocoDoModulo === 'function' ? cascaBlocoDoModulo(modulo) : null, sn = bloco && bloco.sistemaNovo, noServidorNovo = false;
-    if (sn) { try { noServidorNovo = new URL(url).pathname === sn.porta; } catch (e) { noServidorNovo = false; } }
+    var sn = cascaSistemaNovoDe(modulo, url), noServidorNovo = !!sn;
     var destino = noFragmento ? new URL(url).origin + CAMINHO_DO_CELULAR_DA_OPERACAO + '#t=' + encodeURIComponent(t.token)
-      : noServidorNovo ? new URL(url).origin + sn.abre + '#t=' + encodeURIComponent(t.token)
+      : noServidorNovo ? new URL(url).origin + sn.abre + '#t=' + encodeURIComponent(t.token) + (CASCA_CODIGO_DE_TELA.test(tela || '') ? '&tela=' + tela : '')
       : url + (url.indexOf('?') >= 0 ? '&' : '?') + 't=' + encodeURIComponent(t.token);
     if (janela) janela.location.href = destino; else location.href = destino;
     return { ok: true };

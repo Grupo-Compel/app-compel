@@ -83,7 +83,7 @@ function prepararSite() {
     servidor: 'TERCEIRO', versao: '1', entrada: 'index.html', arquivos: ['index.html', 'tela.js'], cache: 'terceiro-bloco-',
     // O endereço do módulo no servidor novo é o do BLOCO (a porta); o do sistema inteiro é outro caminho do mesmo servidor (T81).
     sistemaNoServidorNovo: { porta: '/terceiro/api/app', abre: '/terceiro/entrar' },
-    atalhos: [{ id: 'diario', nome: 'Diário da equipe', perfis: ['*'] }], completo: ['SUPERVISOR'] }));
+    atalhos: [{ id: 'diario', nome: 'Diário da equipe', perfis: ['*'] }, { id: 'gastei', nome: 'Gastei do meu bolso', perfis: ['*'], tela: 'TER-24' }], completo: ['SUPERVISOR'] }));
   fs.copyFileSync(path.join(outro, 'index.html'), path.join(terceiro, 'index.html'));
   fs.writeFileSync(path.join(terceiro, 'tela.js'), fs.readFileSync(path.join(outro, 'tela.js'), 'utf8').replace("Casca.iniciar('outro')", "Casca.iniciar('terceiro')"));
   // Um quarto bloco, que só conversa com o servidor, sem fila (`posta`, casca 1.20.0; T60): é a forma do chat do Suporte.
@@ -1722,6 +1722,26 @@ var TESTES = {
      (/financeiro/api/app) e o sistema (/financeiro/entrar), e a grade tem uma célula só. O bloco declara os dois CAMINHOS (nunca o
      servidor): se o url do login termina na porta dele, o cartão abre a origem + o caminho do sistema, com o token no fragmento;
      qualquer outro url (o do Apps Script) abre como sempre. */
+  /* O atalho com "tela" (Financeiro, 05/12/2026: a FIN-24 "Gastei do meu bolso" no acesso rápido): no servidor novo ele abre o sistema
+     inteiro, com o token, JÁ NA TELA pedida (&tela= no fragmento), e não a tela do bloco. Com o url antigo (Apps Script) não há
+     sistema novo para abrir, e o atalho segue para a tela do bloco, como os outros. */
+  T89_atalho_com_tela_abre_o_sistema_novo_na_tela: async function () {
+    var NOVO = { modulo: 'TERCEIRO', nome: 'Financeiro', url: 'https://modulo.teste.invalid/terceiro/api/app', perfil: 'SUPERVISOR', liberado: true };
+    var x = loginComAna({ modulos: [NOVO] }), a = await abrir(x.L), p = a.page;
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    var aguardar = a.ctx.waitForEvent('page');
+    await p.click('#atalhos [data-atalho="gastei"]');
+    var janela = await aguardar;
+    await janela.waitForURL(/modulo\.teste\.invalid\/terceiro\/entrar#t=tok-[^&]+&tela=TER-24$/);
+    afirmar(!/\/blocos\//.test(p.url()), 'o app não podia ir para a tela do bloco: ' + p.url());
+    await janela.close(); await a.ctx.close();
+    var ANTIGO = Object.assign({}, NOVO, { url: 'https://modulo.teste.invalid/terceiro' });
+    var y = loginComAna({ modulos: [ANTIGO] }), b = await abrir(y.L), q = b.page;
+    await entrarCpf(q, formatado(y.cpf), 'senha-da-ana'); await esperarTexto(q, 'Acesso rápido');
+    await q.click('#atalhos [data-atalho="gastei"]');
+    await q.waitForURL(/\/blocos\/terceiro\/index\.html#ctx=/);
+    await b.ctx.close();
+  },
   T81_cartao_abre_o_sistema_quando_o_url_e_a_porta_do_bloco: async function () {
     var NOVO = { modulo: 'TERCEIRO', nome: 'Financeiro', url: 'https://modulo.teste.invalid/terceiro/api/app', perfil: 'SUPERVISOR', liberado: true };
     var x = loginComAna({ modulos: [NOVO] }), a = await abrir(x.L), p = a.page;

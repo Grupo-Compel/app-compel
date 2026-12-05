@@ -1,6 +1,8 @@
 {
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
+    { "titulo": "App 1.31.0 · 05/12/2026", "itens": [
+      "Um atalho do acesso rápido agora pode abrir uma tela do sistema completo já no lugar certo: o \"Gastei do meu bolso\" do Financeiro abre direto o reembolso, sem passar pelo menu." ] },
     { "titulo": "App 1.30.0 · 01/12/2026", "itens": [
       "Quando um sistema muda de lugar, o app agora pega o endereço novo sozinho ao abrir ou ao voltar a ele, sem você precisar sair e entrar de novo. Se o que está guardado no celular for recusado pelo servidor novo, o app tenta pedir a sessão nova sozinho." ] },
     { "titulo": "App 1.29.9 · 30/11/2026", "itens": [

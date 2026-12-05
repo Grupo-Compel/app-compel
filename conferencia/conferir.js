@@ -221,6 +221,14 @@ function lerBlocos(raiz) {
           if (a.noInicio !== undefined && typeof a.noInicio !== 'boolean') anotar(rel, onde + ': "noInicio" é true ou false (false tira o botão do Início, e a agenda continua abrindo)');
           var at = { id: a.id, nome: a.nome, icone: typeof a.icone === 'string' ? a.icone : '', perfis: a.perfis };
           if (a.noInicio === false) at.noInicio = false;
+          /* "tela" (Financeiro, 05/12/2026: o reembolso FIN-24 no Acesso rápido): o atalho abre esta tela do SISTEMA NOVO, com a pessoa
+             entrada, em vez da tela do celular. Só o código, no formato do catálogo do módulo (FIN-24): o caminho é do sistema, que confere
+             o código na tabela dele, e nunca um endereço. Só em bloco que declara o sistema no servidor novo, que é onde a tela mora. */
+          if (a.tela !== undefined) {
+            if (typeof a.tela !== 'string' || !/^[A-Z]{2,6}-\d{1,3}$/.test(a.tela)) anotar(rel, onde + ': "tela" é o código da tela no sistema novo (ex.: FIN-24), nunca um endereço');
+            else if (d.sistemaNoServidorNovo === undefined) anotar(rel, onde + ': "tela" só vale em bloco com "sistemaNoServidorNovo" (é lá que a tela mora)');
+            else at.tela = a.tela;
+          }
           atalhos.push(at);
         });
       }
