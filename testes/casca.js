@@ -2849,6 +2849,55 @@ var TESTES = {
     afirmar(await p.isDisabled('[data-acao="foto"]'), 'com 20 fotos o botão devia apagar');
     await a.ctx.close();
   },
+  T95_financeiro_a_foto_chegando_nao_atrapalha_a_digitacao: async function () {
+    var FIN = { modulo: 'FINANCEIRO', nome: 'Prestar contas', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
+    var caixa = { id: 'CX-1', tipo: 'Viagem', mes: '2026-11', aprovado: '100,00', prestado: '0,00', saldo: '100,00', prazo: '', atrasado: false, status: 'A', statusTexto: 'Aberto', podePrestar: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [FIN] }), a = await abrir(x.L, { servidor: S }), p = a.page, fotos = 0;
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sf-1', valeAte: Date.now() + 6 * 36e5 };
+      if (c.acao === 'meusCaixas') return { ok: true, itens: [caixa] };
+      if (c.acao === 'caixa') return { ok: true, caixa: caixa, linhas: [], foraDoPrevisto: null };
+      if (c.acao === 'classificacoes') return { ok: true, itens: [{ id: 'CXC001', nome: 'Combustível', grupo: '', dica: '' }] };
+      if (c.acao === 'guardarFoto') return { ok: true, link: 'https://servidor.teste.invalid/financeiro/api/comprovante/abc' + (++fotos), nome: 'foto.jpg' };
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await p.click('#atalhos [data-atalho="prestar"]'); await p.waitForURL(/\/blocos\/financeiro\/index\.html#ctx=/); await esperarTexto(p, 'Nova despesa');
+    await p.evaluate(function () {
+      var deVerdade = window.pedir; window.presas = [];
+      window.pedir = function (c, prazo) {
+        if (c.acao !== 'guardarFoto') return deVerdade(c, prazo);
+        return new Promise(function (ok) { window.presas.push(function () { deVerdade(c, prazo).then(ok); }); });
+      };
+    });
+    async function mandarFoto() {
+      await p.evaluate(function () {
+        var c = document.createElement('canvas'); c.width = 20; c.height = 20; c.getContext('2d').fillRect(0, 0, 20, 20);
+        return new Promise(function (ok) { c.toBlob(function (b) { tirarFoto(new File([b], 'f.jpg', { type: 'image/jpeg' })); ok(); }, 'image/jpeg'); });
+      });
+      await p.waitForFunction(function () { return window.presas.length === 1; });
+    }
+    async function chegaAFoto(quantas) {
+      await p.evaluate(function () { window.presas.shift()(); });
+      await p.waitForFunction(function (n) { return F.fotos.length === n && !S.ocupado && document.querySelectorAll('.fin-foto').length === n; }, quantas);
+    }
+    function ondeEstou() { return p.evaluate(function () { var e = document.activeElement; return [e.getAttribute('data-campo'), e.selectionStart, e.selectionEnd, e.value].join('|'); }); }
+
+    await mandarFoto();
+    await p.click('[data-campo="valor"]'); await p.keyboard.type('12');
+    await chegaAFoto(1);
+    await p.keyboard.type(',50');
+    afirmar((await p.inputValue('[data-campo="valor"]')) === '12,50', 'o que se digitava continua: ' + (await ondeEstou()));
+
+    await mandarFoto();
+    await p.fill('[data-campo="fornecedor"]', 'Posto Teste');
+    await p.evaluate(function () { var c = document.querySelector('[data-campo="fornecedor"]'); c.focus(); c.setSelectionRange(2, 5); });
+    await chegaAFoto(2);
+    afirmar((await ondeEstou()) === 'fornecedor|2|5|Posto Teste', 'cursor e seleção ficam: ' + (await ondeEstou()));
+    await p.selectOption('[data-campo="idClassificacao"]', 'CXC001');
+    afirmar(!(await p.isDisabled('[data-acao="salvar"]')), 'com duas fotos e os campos, dá para salvar');
+    await a.ctx.close();
+  },
   /* Decisão 30 (carta nº 4 da Segurança): no SQP, a irregularidade leva a área; de frota com condutor, a culpa é
      obrigatória (sem ela o servidor recusa a inspeção, e o registro ficaria preso na fila). */
   T92_seguranca_area_da_irregularidade_e_culpa_do_condutor: async function () {
