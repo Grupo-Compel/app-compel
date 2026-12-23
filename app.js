@@ -780,8 +780,9 @@ function marcarAvisoLido(id) {
 
 /* ---------- o relato do "!" ----------
    O "!" da casca, e não do kit da ajuda (carta nº 2 do Suporte, 25/10/2026). Pede sinal: sem sinal, diz isso, e o
-   texto fica na memória enquanto o app estiver aberto. O print é opcional e anexado pela pessoa (decisão do Dalton,
-   26/10/2026, 20h36), porque a página não pode tirar a foto da própria tela. */
+   texto fica na memória enquanto o app estiver aberto. A foto da tela vai sozinha (pedido 256 do Dalton; carta nº 1 do
+   Suporte ao App): é desenhada pela html2canvas antes de abrir o relato, para o relato ficar fora dela. O print anexado
+   pela pessoa continua, opcional, e vai depois. */
 var TETO_DO_PRINT = 900 * 1024;   // em base64 fica perto de 1,2 MB; o Núcleo recusa acima de 2 MB (carta nº 3 dele ao Suporte)
 var RELATO_MINIMO = 10;            // uma frase: menos que isso não diz à triagem o que aconteceu
 /* ERRO OU SUGESTÃO (pedido do Dalton, 27/10/2026, 15h33; forma fechada pelo Núcleo na carta nº 1 dele ao Suporte, ao
@@ -794,7 +795,45 @@ function tipoDoRelato(r) { return r && r.tipo === 'SUGESTAO' ? 'SUGESTAO' : 'ERR
    Nasce uma vez por relato e vai igual em todo toque de "Enviar": se a resposta não voltar e a pessoa tocar de novo, o
    Núcleo devolve o mesmo número, sem linha nova. De 8 a 40 letras, números ou "-", como o Núcleo aceita. */
 function novaChaveDeRelato() { return 'APP-' + Date.now().toString(36) + '-' + sorteio(6); }
-function irRelato() { E.relato = { texto: '', foto: '', de: E.tela, tipo: 'ERRO', chave: novaChaveDeRelato() }; irPara('relato'); }
+var ESPERA_DO_RETRATO = 8000, TETO_DO_RETRATO = 1200000;   // letras em base64: perto de 900 KB, bem abaixo dos 2 MB do Núcleo
+var carregandoHtml2canvas = null;
+function carregarHtml2canvas() {
+  if (window.html2canvas) return Promise.resolve(window.html2canvas);
+  if (!carregandoHtml2canvas) carregandoHtml2canvas = new Promise(function (ok, falha) {
+    var s = document.createElement('script'); s.src = './vendor/html2canvas.min.js';
+    s.onload = function () { ok(window.html2canvas); };
+    s.onerror = function () { carregandoHtml2canvas = null; s.remove(); falha(new Error('não carregou')); };
+    document.head.appendChild(s);
+  });
+  return carregandoHtml2canvas;
+}
+/* Nunca rejeita: sem a foto o relato vai do mesmo jeito, com o motivo no contexto. */
+function tirarRetrato() {
+  var captura = carregarHtml2canvas().then(function (h2c) {
+    var L = window.innerWidth, A = window.innerHeight;
+    return h2c(document.body, { x: window.scrollX, y: window.scrollY, width: L, height: A, windowWidth: L, windowHeight: A, scale: 1, logging: false,
+      ignoreElements: function (el) { return el.id === 'botaoRelato'; } });
+  }).then(function (c) {
+    var url = c.toDataURL('image/jpeg', 0.7);
+    if (url.length > TETO_DO_RETRATO) url = c.toDataURL('image/jpeg', 0.4);
+    if (url.length > TETO_DO_RETRATO) return { motivo: 'ficou grande demais' };
+    return { foto: { base64: url.slice(url.indexOf(',') + 1), tipo: 'image/jpeg', origem: 'TELA', largura: c.width, altura: c.height } };
+  });
+  var demora = new Promise(function (ok) { setTimeout(function () { ok({ motivo: 'demorou demais' }); }, ESPERA_DO_RETRATO); });
+  return Promise.race([captura, demora]).catch(function (e) { return { motivo: String((e && e.message) || e).slice(0, 80) }; });
+}
+function abrirRelato(de, retrato) {
+  E.relato = { texto: '', foto: '', de: de, tipo: 'ERRO', chave: novaChaveDeRelato(), retrato: retrato.foto || null, semRetrato: retrato.motivo || '' };
+  irPara('relato');
+}
+function irRelato() {
+  if (E.retratando) return;
+  var de = E.tela; E.retratando = true;
+  return tirarRetrato().then(function (r) {
+    E.retratando = false;
+    if (E.tela === de) abrirRelato(de, r);   // saiu da tela enquanto a foto saía: a pessoa mudou de ideia
+  });
+}
 function anexarPrint(arquivo) {
   if (!arquivo || !E.relato) return;
   E.ocupado = true; desenhar();
@@ -815,8 +854,11 @@ function enviarRelato() {
     /* O `foto` do contexto diz se o app levou o print, e de que tamanho (28/10/2026): o APP#0001 chegou "sem foto" na
        RELATOS, e sem isto não havia como saber, olhando a linha, se o print ficou no celular ou no caminho. */
     contexto: { tela: CODIGOS[r.de] || r.de || '', versaoApp: VERSAO_APP, hora: new Date().toISOString(), fuso: fusoDe(p), erros: ultimosErros.slice(),
-                foto: r.foto ? 'anexada, ' + Math.round(r.foto.length * 3 / 4 / 1024) + ' KB' : 'sem' } };
-  if (r.foto) corpo.foto = r.foto;
+                foto: r.foto ? 'anexada, ' + Math.round(r.foto.length * 3 / 4 / 1024) + ' KB' : 'sem',
+                retrato: r.retrato ? Math.round(r.retrato.base64.length * 3 / 4 / 1024) + ' KB' : r.semRetrato || 'sem' } };
+  /* A foto da tela é a primeira (a ordem é a que o Núcleo numera); com ela, o print anexado passa para `fotos`. */
+  if (r.retrato) { corpo.foto = r.retrato; if (r.foto) corpo.fotos = [r.foto]; }
+  else if (r.foto) corpo.foto = r.foto;
   return postarAoLogin(corpo).then(function (x) {
     if (x && x.pedirCpf) return exigirEntrada(true, x.erro || 'Entre de novo com o seu CPF.', 'enviarRelato');
     if (x && x.entrarDeNovo) return exigirEntrada(false, senhaMudou(x.erro));
@@ -1118,7 +1160,8 @@ function telaRelato() {
     (comSinal() ? '' : '<div class="aviso atencao" id="relatoSemSinal">Sem sinal: o relato precisa de sinal para ir. O que você escreveu fica aqui enquanto o app estiver aberto.</div>') +
     '<div class="cartao">' + seletor + '<div class="campo"><label for="relatoTexto">' + esc(T.pergunta) + '</label><textarea id="relatoTexto" rows="5" class="app-texto-longo">' + esc(r.texto) + '</textarea>' +
     '<div class="ajuda">A tela, a versão do app e a hora vão junto, sozinhas.</div></div>' +
-    '<div class="campo"><label>Print da tela (se quiser)</label>' + (r.foto ? '<p class="app-print" id="printAnexado">Print anexado ✓ <button type="button" class="link-texto" data-acao="tirarPrint">tirar</button></p>'
+    (r.retrato ? '<div class="ajuda" id="retratoVai">A foto da tela em que você estava vai junto.</div>' : '') +
+    '<div class="campo"><label>Outro print (se quiser)</label>' + (r.foto ? '<p class="app-print" id="printAnexado">Print anexado ✓ <button type="button" class="link-texto" data-acao="tirarPrint">tirar</button></p>'
       : '<button type="button" class="btn fantasma auto" data-acao="anexarPrint"' + (E.ocupado ? ' disabled' : '') + '>Anexar um print</button>') + '</div>' +
     botao('enviarRelato', E.ocupado ? 'Enviando…' : T.enviar, E.ocupado, false, E.ocupado || falta || !comSinal()) +
     '<p class="ajuda' + (falta ? '' : ' oculto') + '" id="relatoFalta">Escreva pelo menos uma frase para enviar.</p>' +
@@ -1678,7 +1721,7 @@ function iniciar() {
     irPara(E.atual && entradaValeHoje() ? 'inicio' : 'entrar');
     perguntarSePedeMatricula();
     // O "!" da faixa das telas dos blocos chega aqui por #relatar (04/11/2026).
-    if (location.hash === '#relatar') { try { history.replaceState(null, '', location.pathname); } catch (e) { } if (E.atual && E.relatoLigado) irRelato(); }
+    if (location.hash === '#relatar') { try { history.replaceState(null, '', location.pathname); } catch (e) { } if (E.atual && E.relatoLigado) abrirRelato(E.tela, { motivo: 'aberto de outro sistema' }); }
     return carregarEnvioDosBlocos().then(lerEnvio).then(lerBlocosUsaveis).then(function () { atualizarGrade(); return enviarOQueEspera('ao abrir'); });
   }, function () {
     $('corpo').innerHTML = '<div class="conteudo"><div class="aviso erro">Este navegador não deixou o app guardar dados (modo anônimo?). Abra o app instalado ou o navegador normal.</div></div>';
