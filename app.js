@@ -807,12 +807,21 @@ function carregarHtml2canvas() {
   });
   return carregandoHtml2canvas;
 }
+/* Senha não vai na foto, escondida ou à vista (no "Mostrar senha" o campo vira texto). Tapa só na cópia que o fotógrafo
+   desenha, sempre com o mesmo tanto de pontos, para nem o tamanho aparecer. */
+function cobrirSenhas(copia) {
+  Array.prototype.forEach.call(copia.querySelectorAll('input[data-senha], input[type="password"]'), function (i) {
+    if (!i.value) return;
+    i.value = '••••••••'; i.setAttribute('value', i.value);
+  });
+}
 /* Nunca rejeita: sem a foto o relato vai do mesmo jeito, com o motivo no contexto. */
 function tirarRetrato() {
   var captura = carregarHtml2canvas().then(function (h2c) {
     var L = window.innerWidth, A = window.innerHeight;
     return h2c(document.body, { x: window.scrollX, y: window.scrollY, width: L, height: A, windowWidth: L, windowHeight: A, scale: 1, logging: false,
-      ignoreElements: function (el) { return el.id === 'botaoRelato'; } });
+      onclone: cobrirSenhas,
+      ignoreElements: function (el) { return el.id === 'botaoRelato' || el.id === 'preparandoRelato'; } });
   }).then(function (c) {
     var url = c.toDataURL('image/jpeg', 0.7);
     if (url.length > TETO_DO_RETRATO) url = c.toDataURL('image/jpeg', 0.4);
@@ -829,8 +838,12 @@ function abrirRelato(de, retrato) {
 function irRelato() {
   if (E.retratando) return;
   var de = E.tela; E.retratando = true;
-  return tirarRetrato().then(function (r) {
-    E.retratando = false;
+  // A foto pode levar até 8 segundos: a pessoa vê na hora que o toque pegou. O respiro deixa o aviso aparecer antes da foto.
+  var aviso = document.createElement('div');
+  aviso.id = 'preparandoRelato'; aviso.className = 'app-preparando'; aviso.setAttribute('role', 'status'); aviso.textContent = 'Preparando o relato…';
+  document.body.appendChild(aviso);
+  return new Promise(function (ok) { setTimeout(ok, 60); }).then(tirarRetrato).then(function (r) {
+    E.retratando = false; aviso.remove();
     if (E.tela === de) abrirRelato(de, r);   // saiu da tela enquanto a foto saía: a pessoa mudou de ideia
   });
 }
@@ -941,7 +954,7 @@ var OLHO_ABERTO = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"
 var OLHO_CORTADO = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 20L20 4"/></svg>';
 function campoSenha(id, rotulo, nova) {
   return '<div class="campo"><label for="' + id + '">' + esc(rotulo) + '</label><div class="n-senha-linha">' +
-    '<input id="' + id + '" type="password" autocomplete="' + (nova ? 'new-password' : 'current-password') + '">' +
+    '<input id="' + id + '" type="password" data-senha="1" autocomplete="' + (nova ? 'new-password' : 'current-password') + '">' +
     '<button type="button" class="n-ver-senha" id="ver_' + id + '" data-acao="verSenha" data-campo="' + id + '" data-a-vista="nao" aria-label="Mostrar senha">' + OLHO_ABERTO + '</button>' +
     '</div></div>';
 }

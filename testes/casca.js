@@ -1134,6 +1134,56 @@ var TESTES = {
   },
   /* O "!" (casca 1.9): acende com o campo do Núcleo, abre o relato a partir da tela em que a pessoa estava, pede uma
      frase, leva o print reduzido em JPEG e o contexto sem CPF, e sem sinal não deixa enviar. */
+  T93_a_foto_do_relato_nao_leva_senha: async function () {
+    var x = loginComAna(), a = await abrir(x.L), p = a.page;
+    x.L.avisosDaPessoa = [];
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana');
+    await esperarTexto(p, 'Olá, Ana');
+    // Fotógrafo de verdade: a foto com um valor tem de sair igual à foto com outro. O campo comum é o controle (tem de mudar).
+    async function foto(valor, aVista, comum) {
+      return p.evaluate(async function (par) {
+        var antigo = document.getElementById('prova'); if (antigo) antigo.remove();
+        var d = document.createElement('div'); d.id = 'prova'; d.style.cssText = 'position:fixed;left:0;top:0;width:100%;z-index:999;background:#fff';
+        d.innerHTML = par[2] ? '<input id="comum" type="text">' : campoSenha('prova1', 'Senha');
+        document.body.appendChild(d);
+        var campoDaProva = d.querySelector('input');
+        if (par[1]) alternarVerSenha('prova1');
+        campoDaProva.value = par[0]; campoDaProva.blur();
+        var tipo = campoDaProva.type, r = await tirarRetrato();
+        return { tipo: tipo, foto: r.foto && r.foto.base64, motivo: r.motivo, valorNaTela: campoDaProva.value };
+      }, [valor, aVista, comum]);
+    }
+    for (var vista of [false, true]) {
+      var um = await foto('abc', vista, false), outro = await foto('Zq9#segredo-longo', vista, false);
+      var nome = vista ? 'senha à vista' : 'senha escondida';
+      afirmar(um.tipo === (vista ? 'text' : 'password') && !!um.foto, nome + ': a prova não montou (' + um.tipo + ', ' + um.motivo + ')');
+      afirmar(um.foto === outro.foto, nome + ': a foto muda com o valor, ou seja, leva a senha');
+      afirmar(outro.valorNaTela === 'Zq9#segredo-longo', nome + ': o campo da pessoa não pode ser mexido');
+    }
+    afirmar((await foto('abc', false, true)).foto !== (await foto('Zq9#segredo-longo', false, true)).foto, 'controle: campo comum tem de aparecer na foto');
+    await a.ctx.close();
+  },
+  T94_preparando_o_relato_aparece_no_toque: async function () {
+    var x = loginComAna(), a = await abrir(x.L), p = a.page;
+    x.L.avisosDaPessoa = [];
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana');
+    await esperarTexto(p, 'Olá, Ana');
+    await p.waitForFunction(function () { return !document.getElementById('botaoRelato').classList.contains('oculto'); });
+    await p.evaluate(function () {
+      window.html2canvas = function (raiz, o) {
+        window.avisoFora = o.ignoreElements(document.getElementById('preparandoRelato'));
+        return new Promise(function (ok) { window.soltar = function () { ok(document.createElement('canvas')); }; });
+      };
+    });
+    await p.click('#botaoRelato');
+    afirmar(await p.isVisible('#preparandoRelato'), 'o aviso devia aparecer no toque');
+    await p.waitForFunction(function () { return !!window.soltar; });
+    afirmar((await texto(p, '#preparandoRelato')) === 'Preparando o relato…' && (await p.evaluate(function () { return window.avisoFora; })) === true, 'o aviso fica fora da foto');
+    await p.evaluate(function () { window.soltar(); });
+    await p.waitForSelector('#relatoTexto');
+    afirmar(!(await p.$('#preparandoRelato')), 'o aviso sai quando o relato abre');
+    await a.ctx.close();
+  },
   T41_o_relato_do_ponto_de_exclamacao: async function () {
     var x = loginComAna(), a = await abrir(x.L), p = a.page;
     x.L.avisosDaPessoa = [];
