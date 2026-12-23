@@ -817,7 +817,9 @@ var TESTES = {
     page = await ctx.newPage(); a.page = page;
     await page.goto(endereco + '/index.html'); await esperarTexto(page, 'Seus sistemas');
     var acordadas = await page.evaluate(function () { return cascaLer('acordadas:exemplo'); });
-    afirmar(acordadas && acordadas.length === 1 && /1 enviado/.test(acordadas[0].resultado), 'a vez em que o app acordou devia ficar anotada: ' + JSON.stringify(acordadas));
+    /* O Chromium do sistema acorda o service worker também sozinho quando o sinal volta, além do despacho do teste: vêm duas
+       anotações, e a segunda não acha mais nada para mandar. O que se confere é que o envio saiu uma vez só (23/12/2026). */
+    afirmar(acordadas && acordadas.filter(function (x) { return /^1 enviado/.test(x.resultado); }).length === 1 && acordadas.every(function (x) { return /^[01] enviado/.test(x.resultado); }), 'a vez em que o app acordou devia ficar anotada: ' + JSON.stringify(acordadas));
     // E a tela do bloco abre sem rede nenhuma: o site fora do ar de verdade (ver T16).
     proprio.closeAllConnections(); await new Promise(function (ok) { proprio.close(ok); });
     await page.goto(endereco + '/blocos/exemplo/index.html'); await page.waitForSelector('#anotar');
@@ -1528,16 +1530,20 @@ var TESTES = {
     await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
     afirmar(!!(await p.$('#modulos .n-modulo[data-i="0"]')), 'fila vazia: o cartão do sistema novo aparece');
     await mexerNaFila('poe', 'encerrado'); await p.reload(); await esperarTexto(p, 'Olá, Ana');
+    /* A fila é lida depois da saudação: conferir antes da leitura falhava de vez em quando (23/12/2026). */
+    await esperarTexto(p, 'esperando');
     afirmar(!!(await p.$('#atalhos [data-atalho="diario"]')), 'fila com diário esperando: o Diário do bloco antigo continua no acesso rápido');
     afirmar(!(await p.$('#modulos .n-modulo[data-i="0"]')), 'fila com diário esperando: o cartão do sistema novo não aparece');
     afirmar(/diário.*esperando/i.test(await p.textContent('#corpo')), 'fila com diário esperando: a pessoa é avisada com palavras claras');
     // O rascunho do dia também segura a troca, e a pessoa lê o que fazer; e nada disso apaga o rascunho (só leitura).
     await mexerNaFila('tira'); await mexerNaFila('poe', 'rascunho'); await p.reload(); await esperarTexto(p, 'Olá, Ana');
+    await esperarTexto(p, 'ermine e encerre');
     afirmar(!!(await p.$('#atalhos [data-atalho="diario"]')) && !(await p.$('#modulos .n-modulo[data-i="0"]')), 'rascunho aberto: o celular continua no bloco antigo');
     afirmar(/termine e encerre/i.test(await p.textContent('#corpo')), 'rascunho aberto: o aviso manda terminar e encerrar o diário');
     var restou = await p.evaluate(function () { return new Promise(function (ok) { var r = indexedDB.open('operacao-campo'); r.onsuccess = function () { var g = r.result.transaction('diarios').objectStore('diarios').get('d-presa'); g.onsuccess = function () { ok(g.result && g.result.estado); r.result.close(); }; }; }); });
     afirmar(restou === 'rascunho', 'a casca só lê: o rascunho continua guardado depois de abrir e reabrir o app (' + restou + ')');
     await mexerNaFila('tira'); await p.reload(); await esperarTexto(p, 'Olá, Ana');
+    await p.waitForSelector('#modulos .n-modulo[data-i="0"]');
     afirmar(!!(await p.$('#modulos .n-modulo[data-i="0"]')) && !!(await p.$('#atalhos [data-atalho="diario"]')), 'fila esvaziada: o celular passa ao sistema novo sozinho (o cartão aparece; o atalho segue, agora para o sistema novo)');
     await a.ctx.close();
     // Fila que não dá para ler: na dúvida, fica no bloco antigo e avisa.
@@ -1839,6 +1845,8 @@ var TESTES = {
       var c = document.createElement('canvas'); c.width = 20; c.height = 20; c.getContext('2d').fillRect(0, 0, 20, 20);
       return new Promise(function (ok) { c.toBlob(function (b) { tirarFoto(new File([b], 'f.jpg', { type: 'image/jpeg' })); ok(); }, 'image/jpeg'); });
     });
+    /* A foto redesenha o formulário quando chega: digitar antes disso perdia o valor no campo trocado (23/12/2026). */
+    await p.waitForFunction(function () { return F.fotos.length === 1 && !S.ocupado; }, null, { timeout: 10000 });
     async function salvarLiberado() { return !(await p.isDisabled('[data-acao="salvar"]')); }
     var ambiguos = ['1.500', '12.345', '1.234.567', '.500'];
     for (var i = 0; i < ambiguos.length; i++) {
@@ -1880,6 +1888,8 @@ var TESTES = {
       var c = document.createElement('canvas'); c.width = 20; c.height = 20; c.getContext('2d').fillRect(0, 0, 20, 20);
       return new Promise(function (ok) { c.toBlob(function (b) { tirarFoto(new File([b], 'f.jpg', { type: 'image/jpeg' })); ok(); }, 'image/jpeg'); });
     });
+    /* A foto redesenha o formulário quando chega: digitar antes disso perdia o valor no campo trocado (23/12/2026). */
+    await p.waitForFunction(function () { return F.fotos.length === 1 && !S.ocupado; }, null, { timeout: 10000 });
     async function salvarLiberado() { return !(await p.isDisabled('[data-acao="salvar"]')); }
     var ambiguos = ['1,234,56', '1,234', '12,345,678', '1.234,567'];
     for (var i = 0; i < ambiguos.length; i++) {
