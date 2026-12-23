@@ -2756,7 +2756,33 @@ var TESTES = {
       await recarregou; await page.waitForSelector('#corpo');
       afirmar((await page.$('#casca-versao')) === null, 'depois de atualizar, o aviso devia sair');
     } finally { fs.writeFileSync(swArq, original); await ctx.close(); }
-  }
+  },
+  /* Pedido 234 (carta nº 4 do Financeiro): várias fotos na mesma despesa, até 20, e o título avisa que cabem várias. */
+  T91_financeiro_ate_vinte_fotos_por_despesa: async function () {
+    var FIN = { modulo: 'FINANCEIRO', nome: 'Prestar contas', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
+    var caixa = { id: 'CX-1', tipo: 'Viagem', mes: '2026-11', aprovado: '100,00', prestado: '0,00', saldo: '100,00', prazo: '', atrasado: false, status: 'A', statusTexto: 'Aberto', podePrestar: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [FIN] }), a = await abrir(x.L, { servidor: S }), p = a.page, n = 0;
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sf-1', valeAte: Date.now() + 6 * 36e5 };
+      if (c.acao === 'meusCaixas') return { ok: true, itens: [caixa] };
+      if (c.acao === 'caixa') return { ok: true, caixa: caixa, linhas: [], foraDoPrevisto: null };
+      if (c.acao === 'classificacoes') return { ok: true, itens: [] };
+      if (c.acao === 'guardarFoto') return { ok: true, link: 'https://servidor.teste.invalid/financeiro/api/comprovante/f' + (++n), nome: 'foto.jpg' };
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await p.click('#atalhos [data-atalho="prestar"]'); await p.waitForURL(/\/blocos\/financeiro\/index\.html#ctx=/); await esperarTexto(p, 'pode tirar várias');
+    for (var i = 1; i <= 20; i++) {
+      afirmar(!(await p.isDisabled('[data-acao="foto"]')), 'o botão de foto apagou antes das 20, com ' + (i - 1));
+      await p.evaluate(function () {
+        var c = document.createElement('canvas'); c.width = 20; c.height = 20; c.getContext('2d').fillRect(0, 0, 20, 20);
+        return new Promise(function (ok) { c.toBlob(function (b) { tirarFoto(new File([b], 'f.jpg', { type: 'image/jpeg' })); ok(); }, 'image/jpeg'); });
+      });
+      await p.waitForFunction(function (q) { return document.querySelectorAll('.fin-foto').length === q; }, i, { timeout: 10000 });
+    }
+    afirmar(await p.isDisabled('[data-acao="foto"]'), 'com 20 fotos o botão devia apagar');
+    await a.ctx.close();
+  },
 };
 
 /* OS TESTES QUE ESPERAM UM CONSERTO DE OUTRA FRENTE. Rodam sempre, e a falha deles não para a publicação; mas se um
