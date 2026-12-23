@@ -54,6 +54,8 @@ function prepararSite() {
   fs.writeFileSync(path.join(raiz, 'blocos', 'operacao', 'servidor.sha256'), crypto.createHash('sha256').update(SERVIDOR_OPERACAO).digest('hex') + '\n');
   // O bloco do Financeiro (T82) também fala com o servidor imitado do exemplo: na cópia, o resumo é o do endereço inventado.
   fs.writeFileSync(path.join(raiz, 'blocos', 'financeiro', 'servidor.sha256'), crypto.createHash('sha256').update(SERVIDOR_EXEMPLO).digest('hex') + '\n');
+  // O bloco da Segurança (T92), o mesmo.
+  fs.writeFileSync(path.join(raiz, 'blocos', 'seguranca', 'servidor.sha256'), crypto.createHash('sha256').update(SERVIDOR_EXEMPLO).digest('hex') + '\n');
   // O bloco da Portaria (T85) também fala com o servidor imitado do exemplo: na cópia, o resumo é o do endereço inventado.
   fs.writeFileSync(path.join(raiz, 'blocos', 'portaria', 'servidor.sha256'), crypto.createHash('sha256').update(SERVIDOR_EXEMPLO).digest('hex') + '\n');
   // O bloco do Suporte (T63) fala com um servidor imitado: o resumo, na cópia, é o do endereço inventado do teste.
@@ -2756,6 +2758,32 @@ var TESTES = {
       await recarregou; await page.waitForSelector('#corpo');
       afirmar((await page.$('#casca-versao')) === null, 'depois de atualizar, o aviso devia sair');
     } finally { fs.writeFileSync(swArq, original); await ctx.close(); }
+  },
+  /* Decisão 30 (carta nº 4 da Segurança): no SQP, a irregularidade leva a área; de frota com condutor, a culpa é
+     obrigatória (sem ela o servidor recusa a inspeção, e o registro ficaria preso na fila). */
+  T92_seguranca_area_da_irregularidade_e_culpa_do_condutor: async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'ss-1', valeAte: new Date(Date.now() + 6 * 36e5).toISOString(), perfil: 'INSPETOR' };
+      if (c.acao === 'pacote') return { ok: true, versao: 'v1', perfil: 'INSPETOR', desvios: [{ id: 'D-1', desvio: 'Sem cone', area: '', nivel: 'leve', palavras: [] }], exigencias: { epi: true, luvas: 'NAO', veicular: false } };
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await p.goto(base + '/blocos/seguranca/index.html'); await p.waitForFunction(function () { return typeof S !== 'undefined' && !!S.pacote; }, null, { timeout: 15000 });
+    await p.evaluate(function () {
+      S.tela = 'sqp'; S.form = { id: 'sqp-1', tipo: 'sqp', etapa: 2, equipe: 'B203', obra: '', local: '', placa: 'ABC1D23', condutor: '12345', integrantesTxt: '', irr: [], anterior: {}, fotos: [], busca: '', nova: null };
+      desenhar();
+    });
+    await p.click('[data-acao="novaIrr"]');
+    await p.evaluate(function () { S.form.nova.desvio = 'D-1'; S.form.nova.foto = 'f1'; desenhar(); });
+    await p.click('[data-acao="areaIrr"][data-v="FROTA"]');
+    afirmar(await p.isDisabled('[data-acao="addIrr"]'), 'frota com condutor sem a culpa não pode ser acrescentada');
+    await p.click('[data-acao="culpaNova"][data-v="SIM"]');
+    await p.click('[data-acao="addIrr"]');
+    var irr = await p.evaluate(function () { return S.form.irr[0]; });
+    afirmar(irr && irr.categoria === 'FROTA' && irr.culpaDoCondutor === 'SIM', 'a área e a culpa vão no item: ' + JSON.stringify(irr));
+    await a.ctx.close();
   }
 };
 
