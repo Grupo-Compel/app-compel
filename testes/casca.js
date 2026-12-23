@@ -2923,6 +2923,37 @@ var TESTES = {
     var irr = await p.evaluate(function () { return S.form.irr[0]; });
     afirmar(irr && irr.categoria === 'FROTA' && irr.culpaDoCondutor === 'SIM', 'a área e a culpa vão no item: ' + JSON.stringify(irr));
     await a.ctx.close();
+  },
+  T96_seguranca_a_foto_pronta_nao_tira_o_cursor: async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'ss-1', valeAte: new Date(Date.now() + 6 * 36e5).toISOString(), perfil: 'INSPETOR' };
+      if (c.acao === 'pacote') return { ok: true, versao: 'v1', perfil: 'INSPETOR', desvios: [{ id: 'D-1', desvio: 'Sem cone', area: '', nivel: 'leve', palavras: [] }], exigencias: { epi: true, luvas: 'NAO', veicular: false } };
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await p.goto(base + '/blocos/seguranca/index.html'); await p.waitForFunction(function () { return typeof S !== 'undefined' && !!S.pacote; }, null, { timeout: 15000 });
+    await p.evaluate(function () {
+      S.tela = 'sqp'; S.form = { id: 'sqp-1', tipo: 'sqp', etapa: 2, equipe: 'B203', obra: '', local: '', placa: 'ABC1D23', condutor: '12345', integrantesTxt: '', irr: [], anterior: {}, fotos: [], busca: '', nova: { desvio: 'D-1', foto: '' } };
+      desenhar();
+      var c = document.querySelector('[data-nova="obs"]'); c.focus();
+      var deVerdade = Casca.foto; Casca.foto = function () {
+        var args = arguments; return new Promise(function (ok) { window.soltar = function () { deVerdade.apply(Casca, args).then(ok); }; });
+      };
+      var cv = document.createElement('canvas'); cv.width = 20; cv.height = 20; cv.getContext('2d').fillRect(0, 0, 20, 20);
+      cv.toBlob(function (b) { fotoPendente = function (id) { S.form.nova.foto = id; }; aoEscolherFoto(new File([b], 'f.jpg', { type: 'image/jpeg' })); }, 'image/jpeg');
+    });
+    await p.waitForFunction(function () { return !!window.soltar; });
+    await p.keyboard.type('cone caido');
+    await p.evaluate(function () { document.querySelector('[data-nova="obs"]').setSelectionRange(5, 10); window.soltar(); });
+    await p.waitForFunction(function () { return !!S.form.nova.foto; });
+    await p.waitForTimeout(300);
+    var onde = await p.evaluate(function () { var e = document.activeElement; return [e.getAttribute('data-nova'), e.selectionStart, e.selectionEnd, e.value].join('|'); });
+    afirmar(onde === 'obs|5|10|cone caido', 'o campo, o cursor e a seleção ficam: ' + onde);
+    await p.keyboard.type('no chao');
+    afirmar((await p.evaluate(function () { return S.form.nova.obs; })) === 'cone no chao', 'a digitação segue no mesmo campo');
+    await a.ctx.close();
   }
 };
 
