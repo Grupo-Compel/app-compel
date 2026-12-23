@@ -2898,6 +2898,69 @@ var TESTES = {
     afirmar(!(await p.isDisabled('[data-acao="salvar"]')), 'com duas fotos e os campos, dá para salvar');
     await a.ctx.close();
   },
+  T97_financeiro_corrigir_item_reprovado: async function () {
+    var FIN = { modulo: 'FINANCEIRO', nome: 'Prestar contas', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
+    var caixa = { id: 'CX-1', tipo: 'Viagem', mes: '2026-11', aprovado: '100,00', prestado: '0,00', saldo: '100,00', prazo: '', atrasado: false, status: 'A', statusTexto: 'Aberto', podePrestar: true };
+    var item = { idItem: 'PRI-1', dataDespesa: '2026-11-10', fornecedor: 'Posto Exemplo', idClassificacao: 'CXC001', descricao: 'Abastecimento', tipoDocumento: 'RECIBO', numDocumento: '45',
+      valor: 1234.5, valorTexto: '1.234,50', motivo: 'Comprovante ilegível', links: ['https://servidor.teste.invalid/financeiro/api/comprovante/velho'] };
+    var S = novoServidor(), x = loginComAna({ modulos: [FIN] }), a = await abrir(x.L, { servidor: S }), p = a.page, pedidos = [], corrigido = false, semCaixa = false;
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sf-1', valeAte: Date.now() + 6 * 36e5 };
+      if (c.acao === 'meusCaixas') return { ok: true, itens: [caixa] };
+      if (c.acao === 'caixa') return semCaixa ? { ok: false, erro: 'Servidor ocupado.' } : { ok: true, caixa: caixa, linhas: [], foraDoPrevisto: null, paraCorrigir: corrigido ? [] : [item] };
+      if (c.acao === 'classificacoes') return { ok: true, itens: [{ id: 'CXC001', nome: 'Combustível', grupo: '', dica: '' }] };
+      if (c.acao === 'guardarFoto') return { ok: true, link: 'https://servidor.teste.invalid/financeiro/api/comprovante/novo', nome: 'foto.jpg' };
+      if (c.acao === 'corrigirItem') { pedidos.push(c); corrigido = true; return { ok: true, id: 'PRI-1' }; }
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await p.click('#atalhos [data-atalho="prestar"]'); await p.waitForURL(/\/blocos\/financeiro\/index\.html#ctx=/); await esperarTexto(p, 'Comprovante ilegível');
+    await p.fill('[data-campo="fornecedor"]', 'Despesa pela metade');
+
+    // Voltar sem corrigir: a despesa nova volta como estava.
+    await p.click('[data-acao="corrigir"]'); await esperarTexto(p, 'Corrigir despesa');
+    await p.evaluate(function () { voltar(); }); await esperarTexto(p, 'Nova despesa');
+    afirmar((await p.inputValue('[data-campo="fornecedor"]')) === 'Despesa pela metade', 'o que estava na despesa nova fica');
+
+    await p.click('[data-acao="corrigir"]'); await esperarTexto(p, 'Corrigir despesa');
+    var preso = await p.evaluate(function () { S.ocupado = true; voltar(); S.ocupado = false; return F.idItem; });
+    afirmar(preso === 'PRI-1', 'com envio em curso o voltar não troca de despesa');
+    var campos = await p.evaluate(function () { return ['valor', 'data', 'fornecedor', 'idClassificacao', 'descricao', 'tipoDocumento', 'numDocumento'].map(function (k) { return document.querySelector('[data-campo="' + k + '"]').value; }).join('|'); });
+    afirmar(campos === '1234,50|2026-11-10|Posto Exemplo|CXC001|Abastecimento|RECIBO|45', 'vem preenchido: ' + campos);
+    afirmar(!(await p.$('[data-campo="idLinha"]')), 'a linha do caixa não muda na correção');
+    await p.evaluate(function () {
+      var c = document.createElement('canvas'); c.width = 20; c.height = 20; c.getContext('2d').fillRect(0, 0, 20, 20);
+      return new Promise(function (ok) { c.toBlob(function (b) { tirarFoto(new File([b], 'f.jpg', { type: 'image/jpeg' })); ok(); }, 'image/jpeg'); });
+    });
+    await p.waitForFunction(function () { return F.fotos.length === 2 && !S.ocupado; });
+    if (process.env.CAPTURA) {
+      for (var larg of [375, 1280]) { await p.setViewportSize({ width: larg, height: 900 }); await p.screenshot({ path: process.env.CAPTURA + '_' + larg + '.png', fullPage: true }); }
+    }
+    await p.click('[data-acao="salvar"]');
+    await esperarTexto(p, 'Despesa corrigida: voltou para análise.');
+    var c = pedidos[0];
+    afirmar(pedidos.length === 1 && c.idItem === 'PRI-1' && c.idCaixa === 'CX-1' && c.valor === 1234.5 && !('idLinha' in c) && !!c.chave, 'o pedido: ' + JSON.stringify(c));
+    afirmar(c.links.length === 2 && /velho$/.test(c.links[0]) && /novo$/.test(c.links[1]), 'vão os anexos que ficam mais os novos: ' + c.links);
+    afirmar(!(await p.$('[data-acao="corrigir"]')), 'o item corrigido sai da lista');
+    afirmar((await p.inputValue('[data-campo="fornecedor"]')) === 'Despesa pela metade', 'e a despesa nova continua lá');
+
+    // O servidor grava a correção e a releitura do caixa falha: diz que gravou e não perde a despesa nova.
+    corrigido = false; await p.reload(); await esperarTexto(p, 'Comprovante ilegível');
+    await p.click('[data-acao="corrigir"]'); await esperarTexto(p, 'Corrigir despesa');
+    semCaixa = true; await p.click('[data-acao="salvar"]');
+    await esperarTexto(p, 'Despesa corrigida: voltou para análise. Servidor ocupado.');
+    var guardado = await p.evaluate(function () { return lerRascunho().f; });
+    afirmar(!guardado.idItem && guardado.fornecedor === 'Despesa pela metade', 'a despesa nova é guardada antes de reler o caixa: ' + JSON.stringify(guardado));
+    semCaixa = false; await p.reload(); await esperarTexto(p, 'Nova despesa');
+    afirmar((await p.inputValue('[data-campo="fornecedor"]')) === 'Despesa pela metade', 'a despesa nova sobrevive à falha');
+
+    // Correção pela metade e o site corrige antes: ao reabrir, o rascunho da correção é deixado e volta a despesa nova.
+    corrigido = false; await p.reload(); await esperarTexto(p, 'Comprovante ilegível');
+    await p.click('[data-acao="corrigir"]'); await esperarTexto(p, 'Corrigir despesa');
+    corrigido = true; await p.reload(); await esperarTexto(p, 'Nova despesa');
+    afirmar((await p.evaluate(function () { return F.idItem; })) === '' && (await p.inputValue('[data-campo="fornecedor"]')) === 'Despesa pela metade', 'rascunho já corrigido pelo site é abandonado');
+    await a.ctx.close();
+  },
   /* Decisão 30 (carta nº 4 da Segurança): no SQP, a irregularidade leva a área; de frota com condutor, a culpa é
      obrigatória (sem ela o servidor recusa a inspeção, e o registro ficaria preso na fila). */
   T92_seguranca_area_da_irregularidade_e_culpa_do_condutor: async function () {
