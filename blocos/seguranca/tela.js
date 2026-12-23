@@ -246,6 +246,32 @@ var AJUDAS = {
   fila: 'Tudo o que foi feito neste celular e ainda não subiu, e o que o servidor recusou (com o motivo). O que espera sobe sozinho quando houver sinal.',
   relato: 'Escolha o que aconteceu: alguém se machucou, quase acidente, acidente de trânsito, dano, incidente ou condição insegura (algo que pode causar acidente, como um fio solto ou um buraco). Depois conte com as suas palavras: quando, onde e o que foi. Fotos ajudam. Funciona sem sinal: o relato sobe sozinho depois, e um técnico de segurança completa e investiga. Relatar quase acidente também conta: é ele que evita o próximo acidente.'
 };
+/* A foto fica pronta com a pessoa já digitando. Trocar o corpo inteiro tirava o campo dela: o cursor sumia e o teclado do
+   celular fechava. Com um campo de texto em uso, troca-se tudo em volta dele e o campo fica onde está. */
+var manterCampo = false;
+function pintar(corpo, html) {
+  var campo = manterCampo && document.activeElement;
+  if (campo && corpo.contains(campo) && campo.matches('textarea, input:not([type="file"]):not([type="checkbox"]):not([type="radio"])')) {
+    var novo = document.createElement('div'); novo.innerHTML = html;
+    var qual = campo.tagName.toLowerCase() + Array.prototype.filter.call(campo.attributes, function (a) { return a.name === 'id' || a.name.indexOf('data-') === 0; })
+      .map(function (a) { return '[' + a.name + '="' + CSS.escape(a.value) + '"]'; }).join('');
+    var pares = novo.querySelectorAll(qual);
+    if (pares.length === 1 && trocarEmVolta(corpo, novo, campo, pares[0])) return;
+  }
+  corpo.innerHTML = html;
+}
+function trocarEmVolta(velho, novo, campo, par) {
+  var v = campo, n = par;
+  while (v.parentNode !== velho) v = v.parentNode;
+  while (n.parentNode !== novo) n = n.parentNode;
+  if (v.tagName !== n.tagName) return false;
+  while (velho.firstChild !== v) velho.removeChild(velho.firstChild);
+  while (velho.lastChild !== v) velho.removeChild(velho.lastChild);
+  while (novo.firstChild !== n) velho.insertBefore(novo.firstChild, v);
+  while (n.nextSibling) velho.appendChild(n.nextSibling);
+  Array.prototype.forEach.call(n.attributes, function (a) { v.setAttribute(a.name, a.value); });
+  return v === campo || trocarEmVolta(v, n, campo, par);
+}
 function desenhar() {
   var corpo = $('corpo'), t = S.tela;
   var esperando = S.registros.filter(function (r) { return r.estado === 'guardado'; }).length, recusados = S.registros.filter(function (r) { return r.estado === 'recusado'; }).length;
@@ -263,7 +289,7 @@ function desenhar() {
   else if (S.msg) avisos += '<div class="aviso erro">' + h(S.msg) + '</div>';
   if (!S.pacote) avisos += '<div class="aviso info">' + (Casca.sinal() ? 'Baixando os dados da Segurança…' : 'Abra a Segurança com sinal uma vez para baixar os itens da sua função e o catálogo. Até lá, só o checklist de EPI/EPC.') + '</div>';
   var tela = ({ inspecoes: telaInspecoes, inicio: telaInicio, epi: telaEpi, luvas: telaLuvas, veicular: telaVeicular, sqp: telaSqp, blitz: telaBlitz, irregularidades: telaIrregularidades, relatos: telaRelatos, dds: telaDds, ddsAntigo: telaDdsAntigo, meus: telaMeus, equipe: telaEquipe, fila: telaFila, relato: telaRelato, incidente: telaIncidente })[t]();
-  corpo.innerHTML = topo + avisos + tela + '<div id="ajuda"></div>';
+  pintar(corpo, topo + avisos + tela + '<div id="ajuda"></div>');
   rodapeFixo(corpo);
   Casca.ajuda($('ajuda'), AJUDAS[t]);
   // Volta ao topo só quando a TELA muda: o redesenho de 20 em 20 s não pode jogar para cima quem está rolando a lista.
@@ -431,7 +457,7 @@ function aoEscolherFoto(arquivo) {
   if (!arquivo || !onde) return;
   var idFoto = novoId('foto');
   Casca.foto(arquivo, { semGps: daGaleria, linhas: ['Segurança · ' + S.pessoa.nome + (daGaleria ? ' · da galeria' : ''), new Date().toLocaleString('pt-BR')] }).then(function (f) {
-    return segGuardarFoto({ id: idFoto, idRegistro: S.form.id, blob: f.blob, meta: f.meta }).then(function () { onde(idFoto, URL.createObjectURL(f.blob)); desenhar(); });
+    return segGuardarFoto({ id: idFoto, idRegistro: S.form.id, blob: f.blob, meta: f.meta }).then(function () { onde(idFoto, URL.createObjectURL(f.blob)); manterCampo = true; try { desenhar(); } finally { manterCampo = false; } });
   });
 }
 
