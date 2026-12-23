@@ -301,16 +301,77 @@ function cascaReduzirFoto(arquivo, lados, teto, linhas) {
   });
 }
 /* A posição na hora da foto, ou nada em 8 segundos (sem sinal o GPS funciona, mas pode demorar; campo/, 5c). */
-function cascaLerPosicao(ms) {
+function cascaLerPosicao(ms, semLocal) {
   return new Promise(function (ok) {
-    if (!navigator.geolocation) return ok(null);
-    var feito = false, fim = function (v) { if (!feito) { feito = true; ok(v); } };
+    var porque = function (motivo) { if (semLocal) semLocal(motivo); };
+    if (!navigator.geolocation) { porque('indisponivel'); return ok(null); }
+    var feito = false, fim = function (v, motivo) { if (!feito) { feito = true; if (!v) porque(motivo || 'indisponivel'); ok(v); } };
     setTimeout(function () { fim(null); }, ms || 8000);
     try {
       navigator.geolocation.getCurrentPosition(function (p) { fim({ lat: p.coords.latitude, lon: p.coords.longitude, precisao: Math.round(p.coords.accuracy || 0) }); },
-        function () { fim(null); }, { enableHighAccuracy: true, timeout: 7500, maximumAge: 60000 });
+        function (e) { fim(null, e && e.code === 1 ? 'negado' : 'indisponivel'); }, { enableHighAccuracy: true, timeout: 7500, maximumAge: 60000 });
     } catch (e) { fim(null); }
   });
+}
+/* Onde e quando a foto foi tirada, pelo EXIF do arquivo ORIGINAL (pedido 218; carta Segurança → App nº 3): a redução
+   redesenha a imagem e o EXIF se perde. A mesma regra do servidor (seguranca/regras/exif.mts): hora sem fuso não serve
+   (há bases em UTC-4 e UTC-3), então vale a do GPS, que é UTC, ou a da câmera quando traz o fuso. Sem EXIF ou arquivo
+   quebrado devolve {}: nunca atrapalha a foto. */
+function cascaLerExif(arquivo) {
+  return arquivo.slice(0, 256 * 1024).arrayBuffer().then(function (ab) {
+    var d = new DataView(ab), u8 = function (i) { return d.getUint8(i); };
+    if (u8(0) !== 0xFF || u8(1) !== 0xD8) return {};
+    var p = 2, tiff = -1;
+    while (u8(p) === 0xFF) {
+      var marca = u8(p + 1);
+      if (marca === 0xDA || marca === 0xD9) break;
+      if (marca === 0xE1 && d.getUint32(p + 4) === 0x45786966 && d.getUint16(p + 8) === 0) { tiff = p + 10; break; }
+      p += 2 + d.getUint16(p + 2);
+    }
+    if (tiff < 0) return {};
+    var le = u8(tiff) === 0x49;
+    var u16 = function (i) { return d.getUint16(i, le); }, u32 = function (i) { return d.getUint32(i, le); };
+    var tamanhos = { 2: 1, 3: 2, 4: 4, 5: 8 };
+    var diretorio = function (desloc) {
+      var campos = {}, base = tiff + desloc, total = u16(base);
+      for (var k = 0; k < total; k++) {
+        var e = base + 2 + k * 12, tipo = u16(e + 2), n = u32(e + 4);
+        campos[u16(e)] = { tipo: tipo, n: n, pos: (tamanhos[tipo] || 0) * n <= 4 ? e + 8 : tiff + u32(e + 8) };
+      }
+      return campos;
+    };
+    var texto = function (c) {
+      if (!c || c.tipo !== 2 || c.n > 64) return '';
+      var s = '';
+      for (var i = 0; i < c.n && u8(c.pos + i); i++) s += String.fromCharCode(u8(c.pos + i));
+      return s.trim();
+    };
+    var tres = function (c) {
+      if (!c || c.tipo !== 5 || c.n !== 3) return null;
+      var v = [0, 1, 2].map(function (i) { return u32(c.pos + i * 8) / u32(c.pos + i * 8 + 4); });
+      return v.every(isFinite) ? v : null;
+    };
+    var raiz = diretorio(u32(tiff + 4));
+    var dentro = function (tag) { return raiz[tag] ? diretorio(u32(raiz[tag].pos)) : {}; };
+    var gps = dentro(0x8825), exif = dentro(0x8769), r = {};
+    var grau = function (tagRef, tag, negativo, limite) {
+      var v = tres(gps[tag]), ref = texto(gps[tagRef]).toUpperCase();
+      if (!v || !ref) return null;
+      var g = (v[0] + v[1] / 60 + v[2] / 3600) * (ref === negativo ? -1 : 1);
+      return Math.abs(g) <= limite ? Math.round(g * 1e6) / 1e6 : null;
+    };
+    var lat = grau(1, 2, 'S', 90), lon = grau(3, 4, 'W', 180);
+    if (lat !== null && lon !== null && (lat || lon)) { r.exifLat = lat; r.exifLon = lon; }
+    var dois = function (n) { return ('0' + Math.floor(n)).slice(-2); }, em = '';
+    var dia = /^(\d{4}):(\d{2}):(\d{2})$/.exec(texto(gps[0x1d])), hora = tres(gps[7]);
+    if (dia && hora) em = dia[1] + '-' + dia[2] + '-' + dia[3] + 'T' + dois(hora[0]) + ':' + dois(hora[1]) + ':' + dois(hora[2]) + 'Z';
+    if (!em) {
+      var local = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}:\d{2}:\d{2})$/.exec(texto(exif[0x9003])), fuso = /^[+-]\d{2}:\d{2}$/.exec(texto(exif[0x9011]));
+      if (local && fuso) em = local[1] + '-' + local[2] + '-' + local[3] + 'T' + local[4] + fuso[0];
+    }
+    if (em && !isNaN(Date.parse(em))) r.exifEm = em;
+    return r;
+  }).catch(function () { return {}; /* vigia: EXIF ilegível vale como foto sem EXIF */ });
 }
 
 /* ---------- a ajuda ----------
@@ -629,12 +690,16 @@ function cascaDesenharBarra() {
     },
     guardarSessao: function (matricula, sessao, validaAte) { return cascaGuardarSessaoDoBloco(estado.id, matricula, sessao, validaAte); },
     /* A foto de um arquivo que a pessoa acabou de tirar (o <input type="file" capture> é do bloco: o navegador só abre
-       a câmera num toque). Devolve { blob, largura, altura, meta: { lat, lon, precisao, tiradaEm } }. */
+       a câmera num toque). Devolve { blob, largura, altura, meta: { lat, lon, precisao, tiradaEm,
+       exifEm, exifLat, exifLon (só se o arquivo trouxer), semLocal: 'negado' | 'indisponivel' } }. */
     foto: function (arquivo, opcoes) {
-      var o = opcoes || {}, tiradaEm = new Date().toISOString();
-      return Promise.all([cascaReduzirFoto(arquivo, o.lados || [1600, 1280], o.teto || 200 * 1024, o.linhas || []), o.semGps ? null : cascaLerPosicao()]).then(function (v) {
+      var o = opcoes || {}, tiradaEm = new Date().toISOString(), semLocal;
+      var posicao = o.semGps ? null : cascaLerPosicao(0, function (motivo) { semLocal = motivo; });
+      return Promise.all([cascaReduzirFoto(arquivo, o.lados || [1600, 1280], o.teto || 200 * 1024, o.linhas || []), posicao, cascaLerExif(arquivo)]).then(function (v) {
         var r = v[0], pos = v[1] || {};
-        r.meta = { lat: pos.lat, lon: pos.lon, precisao: pos.precisao, tiradaEm: tiradaEm };
+        r.meta = Object.assign({ lat: pos.lat, lon: pos.lon, precisao: pos.precisao, tiradaEm: tiradaEm }, v[2]);
+        // Sem isto a conferência não distingue "negou o local" de "versão antiga". Foto da galeria não pede posição.
+        if (semLocal) r.meta.semLocal = semLocal;
         return r;
       });
     },

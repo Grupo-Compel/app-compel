@@ -1,6 +1,9 @@
 {
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
+    { "titulo": "App 1.32.2 · 23/12/2026", "itens": [
+      "A foto da inspeção leva o local e a hora gravados pela câmera e informa quando o celular não deixou ler o local."
+    ] },
     { "titulo": "App 1.32.1 · 23/12/2026", "itens": [
       "Ao tocar no \"!\", aparece na hora \"Preparando o relato…\".",
       "Campo de senha sai tapado na foto da tela, mesmo com a senha à vista." ] },
