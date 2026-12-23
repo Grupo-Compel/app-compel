@@ -1153,7 +1153,10 @@ var TESTES = {
         return { tipo: tipo, foto: r.foto && r.foto.base64, motivo: r.motivo, valorNaTela: campoDaProva.value };
       }, [valor, aVista, comum]);
     }
-    for (var vista of [false, true]) {
+    await foto('abc', false, false); // a primeira foto da sessão sai um pouco diferente das seguintes; não entra na comparação
+    // Escondida, o fotógrafo já desenha só pontos: o mesmo tanto de letras dá a mesma foto. O que vazaria é o tamanho.
+    afirmar((await foto('abc', false, false)).foto === (await foto('xyz', false, false)).foto, 'senha escondida: a foto leva o valor');
+    for (var vista of [true, false]) {
       var um = await foto('abc', vista, false), outro = await foto('Zq9#segredo-longo', vista, false);
       var nome = vista ? 'senha à vista' : 'senha escondida';
       afirmar(um.tipo === (vista ? 'text' : 'password') && !!um.foto, nome + ': a prova não montou (' + um.tipo + ', ' + um.motivo + ')');
