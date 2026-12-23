@@ -196,7 +196,7 @@ function abrirCaixa(id, rascunho) {
 function tirarFoto(arquivo) {
   if (!arquivo || S.ocupado) return;
   if (F.fotos.length >= MAX_FOTOS) { S.msg = 'No máximo ' + MAX_FOTOS + ' fotos por despesa. Salve esta e lance outra.'; return desenhar(); }
-  S.ocupado = true; S.msg = ''; S.info = 'Enviando a foto…'; desenhar();
+  S.ocupado = true; S.msg = ''; S.info = 'Enviando a foto…'; atualizarFotos();
   var miniatura = '';
   Casca.foto(arquivo, { teto: TETO_FOTO })
     .then(function (f) {
@@ -213,14 +213,14 @@ function tirarFoto(arquivo) {
     })
     .then(function (r) {
       S.ocupado = false; S.info = '';
-      if (!r.ok) { S.msg = r.erro || 'Não consegui enviar a foto. Tire de novo.'; return desenhar(); }
+      if (!r.ok) { S.msg = r.erro || 'Não consegui enviar a foto. Tire de novo.'; return atualizarFotos(); }
       F.fotos.push({ link: r.link, url: miniatura });
-      desenhar();
+      atualizarFotos();
     })
     .catch(function (e) {
       S.ocupado = false; S.info = '';
       S.msg = e && e.grande ? 'A foto ficou pesada demais. Tire de novo, um pouco mais longe.' : 'Não consegui ler a foto. Tire de novo.';
-      desenhar();
+      atualizarFotos();
     });
 }
 
@@ -293,22 +293,41 @@ function opcoes(lista, atual, vazio) {
   }).join('');
 }
 
+function quadroDasFotos() {
+  var fotos = F.fotos.map(function (x, i) {
+    return '<div class="fin-foto">' + (x.url ? '<img alt="Foto ' + (i + 1) + '" src="' + h(x.url) + '">' : '<span class="fin-foto-vazia">Foto ' + (i + 1) + '<br>enviada</span>') +
+      '<button type="button" data-acao="tirarFoto-' + i + '" title="Remover esta foto" aria-label="Remover a foto ' + (i + 1) + '">×</button></div>';
+  }).join('');
+  return '<div class="fin-fotos">' + fotos + '</div>' +
+    '<button type="button" class="btn fin-foto-obrig" data-acao="foto"' + (S.ocupado || F.fotos.length >= MAX_FOTOS ? ' disabled' : '') + '>' +
+    (F.fotos.length ? 'Tirar outra foto desta despesa' : 'Tirar a foto do cupom, nota ou recibo') + '</button>';
+}
+
+function htmlDosAvisos() {
+  if (S.msg) return '<div class="aviso erro" role="alert">' + h(S.msg) + '</div>';
+  return S.info ? '<div class="aviso info" role="status">' + h(S.info) + '</div>' : '';
+}
+
+/* A foto termina de subir com a pessoa já preenchendo: mudam só o aviso, o quadro das fotos e o botão de salvar. Redesenhar
+   o formulário trocava os campos, e o que estava sendo digitado perdia o cursor (e o teclado do celular fechava). */
+function atualizarFotos() {
+  if (S.tela !== 'form' || !$('quadroFotos')) return desenhar();
+  $('avisos').innerHTML = htmlDosAvisos();
+  $('quadroFotos').innerHTML = quadroDasFotos();
+  atualizarBotao();
+  guardarRascunho();
+}
+
 function telaForm() {
   var c = S.detalhe.caixa, falta = oQueFalta();
   var linhas = [['', 'Fora do previsto']].concat((S.detalhe.linhas || []).map(function (l) {
     return [l.id, l.descricao + (l.classificacao ? ' — ' + l.classificacao : '')];
   }));
   var classes = S.classes.map(function (k) { return [k.id, k.nome]; });
-  var fotos = F.fotos.map(function (x, i) {
-    return '<div class="fin-foto">' + (x.url ? '<img alt="Foto ' + (i + 1) + '" src="' + h(x.url) + '">' : '<span class="fin-foto-vazia">Foto ' + (i + 1) + '<br>enviada</span>') +
-      '<button type="button" data-acao="tirarFoto-' + i + '" title="Remover esta foto" aria-label="Remover a foto ' + (i + 1) + '">×</button></div>';
-  }).join('');
   return '<h1 class="fin-h1">Nova despesa</h1>' +
     '<div class="fin-resumo"><b>' + h(c.tipo) + ' · ' + h(c.mes) + '</b><br>Recebido R$ ' + h(c.aprovado) + ' · prestado R$ ' + h(c.prestado) + ' · falta R$ ' + h(c.saldo) + '</div>' +
     '<h2 class="fin-h2">1. Fotos dos comprovantes (pode tirar várias: boleto, comprovante, nota)</h2>' +
-    '<div class="fin-fotos">' + fotos + '</div>' +
-    '<button type="button" class="btn fin-foto-obrig" data-acao="foto"' + (S.ocupado || F.fotos.length >= MAX_FOTOS ? ' disabled' : '') + '>' +
-    (F.fotos.length ? 'Tirar outra foto desta despesa' : 'Tirar a foto do cupom, nota ou recibo') + '</button>' +
+    '<div id="quadroFotos">' + quadroDasFotos() + '</div>' +
     '<h2 class="fin-h2">2. A despesa</h2>' +
     '<div class="fin-dois">' +
     '<label class="fin-campo"><span>Valor (R$)</span><input data-campo="valor" inputmode="decimal" autocomplete="off" placeholder="0,00" value="' + h(F.valor) + '"></label>' +
@@ -357,10 +376,6 @@ function desenhar() {
   if (typeof Casca.barra === 'function') {
     Casca.barra({ voltar: voltar, rotulo: S.tela === 'form' && S.caixas.length > 1 ? 'Meus caixas' : 'Início do app' });
   }
-  var avisos = '';
-  if (S.msg) avisos += '<div class="aviso erro" role="alert">' + h(S.msg) + '</div>';
-  else if (S.info) avisos += '<div class="aviso info" role="status">' + h(S.info) + '</div>';
-
   var t = S.tela, tela = '';
   if (t === 'abrindo') tela = '<div class="carregando">Abrindo…</div>';
   else if (t === 'erro') tela = '<h1 class="fin-h1">Prestar contas</h1><div class="fin-rodape"><button type="button" class="btn" data-acao="recarregar">Tentar de novo</button></div>';
@@ -374,10 +389,10 @@ function desenhar() {
   else if (t === 'confirmarEnvio') tela = telaConfirmarEnvio();
   else if (t === 'enviado') tela = telaEnviado();
 
-  /* O foco e a rolagem do formulário sobrevivem ao redesenho: ele só roda em ação (foto, salvar, erro), e nunca a cada
-     letra digitada (a digitação só atualiza F e o texto embaixo do botão). */
+  /* A rolagem sobrevive ao redesenho; o foco não. Por isso ele só roda em ação da pessoa (salvar, tirar uma foto da lista),
+     nunca a cada letra, e a chegada de uma foto usa `atualizarFotos`. */
   var rolagem = window.pageYOffset;
-  corpo.innerHTML = avisos + tela + '<div id="ajuda"></div>';
+  corpo.innerHTML = '<div id="avisos">' + htmlDosAvisos() + '</div>' + tela + '<div id="ajuda"></div>';
   Casca.ajuda($('ajuda'), AJUDA);
   if (S._ultimaTela !== t) window.scrollTo(0, 0); else window.scrollTo(0, rolagem);
   S._ultimaTela = t;
