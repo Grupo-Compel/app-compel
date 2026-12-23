@@ -35,7 +35,7 @@ var MSG_SEM_SINAL = 'Sem sinal agora. Esta tela precisa de internet e nada foi e
    (54_PortaDoApp.gs, LIMITE_CORPO_FOTO_). Acima de 390 KB a tela recusa a foto antes de gastar o sinal do celular (a rota nova recusa mais de 400 KB). */
 var TETO_FOTO = 300 * 1024;
 var MAX_FOTO = 390 * 1024;   // a rota nova recusa foto de mais de 400 KB já decodificados (30/11/2026): 390 deixa margem e evita gastar o sinal à toa
-var MAX_FOTOS = 5;
+var MAX_FOTOS = 20;   // o mesmo teto do servidor (MAXIMO_DE_COMPROVANTES_POR_DESPESA; pedido 234, carta nº 4 do Financeiro)
 var PRAZO_FOTO = 120000;   // ms; foto em sinal fraco demora
 var PRAZO_PEDIDO = 60000;
 
@@ -305,7 +305,7 @@ function telaForm() {
   }).join('');
   return '<h1 class="fin-h1">Nova despesa</h1>' +
     '<div class="fin-resumo"><b>' + h(c.tipo) + ' · ' + h(c.mes) + '</b><br>Recebido R$ ' + h(c.aprovado) + ' · prestado R$ ' + h(c.prestado) + ' · falta R$ ' + h(c.saldo) + '</div>' +
-    '<h2 class="fin-h2">1. Foto do comprovante</h2>' +
+    '<h2 class="fin-h2">1. Fotos dos comprovantes (pode tirar várias: boleto, comprovante, nota)</h2>' +
     '<div class="fin-fotos">' + fotos + '</div>' +
     '<button type="button" class="btn fin-foto-obrig" data-acao="foto"' + (S.ocupado || F.fotos.length >= MAX_FOTOS ? ' disabled' : '') + '>' +
     (F.fotos.length ? 'Tirar outra foto desta despesa' : 'Tirar a foto do cupom, nota ou recibo') + '</button>' +
