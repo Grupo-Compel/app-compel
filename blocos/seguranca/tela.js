@@ -237,8 +237,8 @@ var AJUDAS = {
   epi: 'Marque cada item: OK, com problema (foto e o que houve) ou faltando. O que estiver com problema ou faltando vira pedido para o almoxarifado. Se você avisou e ninguém corrigiu, isso conta a seu favor numa inspeção — salvo EPI: sem o EPI em condição, exerça o direito de recusa.',
   luvas: 'Adicione cada luva que você testou: o número e a classe. Para cada uma, infle no dispositivo e faça o teste visual contra a luz. Se uma reprovar, só ela sai de uso: tire a foto do defeito e avise o almoxarifado. As outras seguem valendo. As luvas do seu último teste aparecem no alto, é só tocar para testar de novo.',
   veicular: 'O km é opcional: digite o que o painel mostra. Se for menor que o último km que a Frota tem para a placa (descontados 50 km), a tela avisa para você conferir; se estiver certo, pode seguir. Item por item: aprovado ou reprovado. Alguns itens têm também "N/A" (não se aplica a este veículo, como o limpador de para-brisa de um caminhão sem ele). Reprovado pede foto. Se reprovar um item crítico (os marcados com !), o veículo fica RETIDO: a equipe não sai com ele até um superior liberar no sistema.',
-  sqp: 'Quatro etapas, com Continuar e Voltar no pé da tela. 1) A equipe (a formação do mês dá o encarregado e a matrícula do responsável), o local, a placa (aparecem as que já saíram com o prefixo) e quem conduz, e as pessoas inspecionadas. 2) As irregularidades: escolha o desvio no catálogo, porque o nível vem da Política e não de você; cada uma com foto e os envolvidos, e o sistema cruza com os checklists do dia de cada um. Aqui também aparecem as pendências desta equipe ou pessoa: diga se já foi corrigida ou se ainda existe. O vale só se gera na Blitz. 3) Fotos da inspeção, opcionais. 4) Revise e envie; "alterar" volta à etapa.',
-  blitz: 'Quatro etapas, com Continuar e Voltar no pé da tela. 1) Escolha o que vai inspecionar (pessoa, veículo ou equipe) e diga quem ou qual. 2) Marque item por item, categoria por categoria: não conforme pede o motivo e a foto, e vira irregularidade com prazo de correção. 3) O que ficou em aberto da Blitz anterior: diga se foi resolvido, se continua, ou gere o vale de quem vai arcar com o prejuízo. 4) Revise e envie; "alterar" volta à etapa.',
+  sqp: 'Quatro etapas, com Continuar e Voltar no pé da tela. 1) A equipe (a formação do mês dá o encarregado e a matrícula do responsável), o local, a placa (aparecem as que já saíram com o prefixo) e quem conduz, e as pessoas inspecionadas. 2) As irregularidades: escolha o desvio no catálogo, porque o nível vem da Política e não de você; cada uma com foto e os envolvidos, e o sistema cruza com os checklists do dia de cada um. Aqui também aparecem as pendências desta equipe ou pessoa: diga se já foi corrigida ou se ainda existe. Só a Blitz manda para a área decidir. 3) Fotos da inspeção, opcionais. 4) Revise e envie; "alterar" volta à etapa.',
+  blitz: 'Quatro etapas, com Continuar e Voltar no pé da tela. 1) Escolha o que vai inspecionar (pessoa, veículo ou equipe) e diga quem ou qual. 2) Marque item por item, categoria por categoria: não conforme pede o motivo e a foto, e vira irregularidade com prazo de correção. 3) O que ficou em aberto da Blitz anterior: diga se foi resolvido, se continua, ou mande para a área decidir, dizendo de quem é. 4) Revise e envie; "alterar" volta à etapa.',
   dds: 'Escolha a lista do DDS (a que foi impressa com todos da base), fotografe cada página assinada e confira o que ficou em amarelo. Presença só vale com a foto da lista — ela vai junto, como documento. Se o DDS foi feito com a folha antiga (a lista não saiu do sistema), use o botão "Informar no modelo antigo".',
   ddsAntigo: 'É o "Informe de Realização DDS_COMPEL" no celular: quem ministrou, horário, tema, tipo, participantes e as fotos da lista. A lista não foi emitida pelo sistema, então o informe vai para revisão: a Operação ou a Segurança confere a foto e dá a baixa, quem fizer primeiro.',
   meus: 'O que você fez neste mês, contado neste celular. Sem percentual: o número que vale para a Campanha é o do extrato.',
@@ -639,9 +639,9 @@ function travaDaEtapa(f) {
 }
 function conferirAoSeguir(f) {
   var n = etapaDe(f);
-  if (f.tipo === 'sqp' && n === 2 && valeSemQuem(f, chavesDoSqp(f))) return 'Diga quem vai arcar com cada vale (a matrícula).';
+  if (f.tipo === 'sqp' && n === 2 && valeSemQuem(f, chavesDoSqp(f))) return 'Diga de quem é (a matrícula) em cada item mandado para a área decidir.';
   if (f.tipo === 'blitz' && n === 1 && !String(f.alvoId || '').trim()) return 'Diga quem ou o que foi inspecionado (matrícula, placa ou prefixo).';
-  if (f.tipo === 'blitz' && n === 3 && valeSemQuem(f, chavesDaBlitz(f))) return 'Diga quem vai arcar com cada vale (a matrícula).';
+  if (f.tipo === 'blitz' && n === 3 && valeSemQuem(f, chavesDaBlitz(f))) return 'Diga de quem é (a matrícula) em cada item mandado para a área decidir.';
   return '';
 }
 function telaSqp() {
@@ -654,7 +654,7 @@ function telaSqp() {
       campoCondutor(f, f.placa) + pessoasInspecionadas(f) + '</div>' + avisoDoAnterior(chavesDoSqp(f), 2, 'sqp');
   } else if (n === 2) {
     html += f.irr.map(function (x, i) {
-      var d = desvio(x.desvio); return '<div class="cartao seg-item"><b>' + h(x.desvio) + ' · ' + h(d ? d.desvio : '') + '</b><span class="selo">' + h(d ? d.nivel : '') + '</span><p class="seg-sub">Envolvidos: ' + h(x.envolvidos.join(', ') || '—') + (x.solucionadaNaHora ? ' · solucionada na hora' : '') + '</p><button type="button" class="link-texto" data-acao="tirarIrr" data-i="' + i + '">Tirar</button></div>';
+      var d = desvio(x.desvio); return '<div class="cartao seg-item"><b>' + h(x.desvio) + ' · ' + h(d ? d.desvio : '') + '</b><span class="selo">' + h(d ? d.nivel : '') + '</span><p class="seg-sub">Envolvidos: ' + h(x.envolvidos.join(', ') || '—') + (x.solucionadaNaHora ? ' · solucionada na hora' : '') + '</p>' + (temCondutorNaInspecao(f) && x.categoria === 'FROTA' ? perguntaDaCulpa(x, 'culpaIrr', i) : '') + '<button type="button" class="link-texto" data-acao="tirarIrr" data-i="' + i + '">Tirar</button></div>';
     }).join('');
     if (!f.irr.length && !f.nova) html += '<p class="seg-sub">Nenhuma irregularidade até agora. Sem irregularidade, é só continuar.</p>';
     if (!f.nova) html += '<button type="button" class="btn secundario" data-acao="novaIrr">+ Irregularidade</button>';
@@ -689,16 +689,26 @@ function buscarDesvios(busca) {
     return { d: d, n: ps.filter(function (w) { return txt.indexOf(w) >= 0; }).length };
   }).filter(function (x) { return x.n && x.d.id !== DESVIO_NAO_PREVISTO; }).sort(function (a, b) { return b.n - a.n; }).slice(0, 8).map(function (x) { return x.d; });
 }
-function oQueFaltaNaIrregularidade(n) {
+/* Área da irregularidade e culpa do condutor (decisão 30; carta nº 4 da Segurança). "De frota com condutor" sem a resposta
+   da culpa é recusado pelo servidor, e a inspeção ficaria presa na fila: por isso a tela exige antes. */
+var AREAS_DA_IRREGULARIDADE = [['FROTA', 'Frota (veículo ou multa)'], ['EPI', 'EPI (equipamento)'], ['OUTRA', 'Outro assunto']];
+function temCondutorNaInspecao(f) { return !!(soPlaca(f.placa) && matsDoTexto(f.condutor)[0]); }
+function faltaCulpa(x, comCondutor) { return comCondutor && x.categoria === 'FROTA' && !x.culpaDoCondutor; }
+function perguntaDaCulpa(x, acao, i) {
+  return '<p class="seg-sub">O condutor teve culpa?</p><div class="seg-chips">' + [['SIM', 'Sim'], ['NAO', 'Não']].map(function (y) {
+    return '<button type="button" class="chip' + (x.culpaDoCondutor === y[0] ? ' ativo' : '') + '" data-acao="' + acao + '" data-v="' + y[0] + '"' + (i === undefined ? '' : ' data-i="' + i + '"') + '>' + y[1] + '</button>'; }).join('') + '</div>';
+}
+function oQueFaltaNaIrregularidade(n, comCondutor) {
   var f = [];
   if (!n.desvio) f.push('escolher o desvio');
   if (!n.foto) f.push('tirar a foto');
   if (n.desvio === DESVIO_NAO_PREVISTO && String(n.obs || '').trim().length < 5) f.push('escrever o que viu');
+  if (faltaCulpa(n, comCondutor)) f.push('dizer se o condutor teve culpa');
   return f;
 }
 function formIrregularidade(f) {
   var n = f.nova, q = normalizar(f.busca);
-  var achados = !q ? [] : buscarDesvios(f.busca), temNaoPrevisto = !!desvio(DESVIO_NAO_PREVISTO), faltaAqui = oQueFaltaNaIrregularidade(n);
+  var achados = !q ? [] : buscarDesvios(f.busca), temNaoPrevisto = !!desvio(DESVIO_NAO_PREVISTO), comCondutor = temCondutorNaInspecao(f), faltaAqui = oQueFaltaNaIrregularidade(n, comCondutor);
   var equipe = (S.contexto && S.contexto.equipe) || [];
   return '<div class="cartao"><div class="campo"><label>Desvio (procure por palavra: perneira, escada, cone…)</label><input data-campo="busca" value="' + h(f.busca) + '"></div>' +
     achados.map(function (d) { return '<button type="button" class="seg-opcao' + (n.desvio === d.id ? ' ativo' : '') + '" data-acao="escolherDesvio" data-v="' + h(d.id) + '"><b>' + h(d.id) + '</b> ' + h(d.desvio) + ' <span class="selo">' + h(d.nivel === 'sesmt' ? 'a classificar' : d.nivel) + '</span></button>'; }).join('') +
@@ -707,6 +717,9 @@ function formIrregularidade(f) {
     (q && !achados.length ? '<p class="seg-sub">Nada com "' + h(f.busca) + '" no catálogo. Tente outra palavra' + (temNaoPrevisto ? ', ou registre como desvio não previsto:' : '.') + '</p>' : '') +
     (q && temNaoPrevisto ? '<button type="button" class="seg-opcao' + (n.desvio === DESVIO_NAO_PREVISTO ? ' ativo' : '') + '" data-acao="escolherDesvio" data-v="' + DESVIO_NAO_PREVISTO + '"><b>Desvio não previsto</b> no catálogo: descreva o que viu, e o SESMT classifica <span class="selo">a classificar</span></button>' : '') +
     (n.desvio ? '<p><b>Escolhido:</b> ' + h(n.desvio === DESVIO_NAO_PREVISTO ? 'desvio não previsto' : n.desvio) + '</p>' : '') +
+    '<p class="seg-sub">De que área é? (se for de frota ou de EPI)</p><div class="seg-chips">' + AREAS_DA_IRREGULARIDADE.map(function (a) {
+      return '<button type="button" class="chip' + (n.categoria === a[0] ? ' ativo' : '') + '" data-acao="areaIrr" data-v="' + a[0] + '">' + a[1] + '</button>'; }).join('') + '</div>' +
+    (comCondutor && n.categoria === 'FROTA' ? perguntaDaCulpa(n, 'culpaNova') : '') +
     '<div class="campo"><label>Matrículas dos envolvidos (separadas por vírgula)</label><input data-nova="envolvidosTxt" inputmode="numeric" value="' + h(n.envolvidosTxt || '') + '"></div>' +
     (equipe.length ? '<div class="seg-chips">' + equipe.map(function (p) { return '<button type="button" class="chip" data-acao="addEnvolvido" data-v="' + h(p.matricula) + '">' + h(p.nome) + '</button>'; }).join('') + '</div>' : '') +
     '<div class="campo"><label>O que viu' + (n.desvio === DESVIO_NAO_PREVISTO ? ' (obrigatório no desvio não previsto)' : '') + '</label><input data-nova="obs" value="' + h(n.obs || '') + '"></div>' +
@@ -776,8 +789,8 @@ function painelAnterior(f, c, tipo) {
       var x = f.anterior[a.r] || {}, quem = String(a.m || '').split(',').filter(String);
       return '<div class="cartao seg-item seg-anterior"><b>' + h(a.i) + '</b><small class="seg-sub">' + diaBr(a.d) + ' · ' + h(a.o) + (a.pt ? ' · ' + h(a.pt) : '') + (a.pl ? ' · ' + h(a.pl) : '') +
         (quem.length ? ' · ' + h(quem.join(', ')) : '') + (a.li ? ' · prazo ' + diaBr(a.li) : '') + '</small><div class="seg-tres">' +
-        [['resolvido', semVale ? 'Já corrigida' : 'Resolvido'], ['continua', semVale ? 'Ainda existe' : 'Continua']].concat(semVale ? [] : [['vale', 'Gerar vale']]).map(function (y) { return '<button type="button" class="chip' + (x.resultado === y[0] ? ' ativo' : '') + '" data-acao="anterior" data-r="' + h(a.r) + '" data-v="' + y[0] + '">' + y[1] + '</button>'; }).join('') + '</div>' +
-        (x.resultado === 'vale' ? '<p class="seg-sub">Quem vai arcar com o vale?</p>' + (quem.length > 1 ? '<div class="seg-chips">' + quem.map(function (m) { return '<button type="button" class="chip' + (x.matricula === m ? ' ativo' : '') + '" data-acao="valeQuem" data-r="' + h(a.r) + '" data-v="' + h(m) + '">' + h(m) + '</button>'; }).join('') + '</div>' : '') +
+        [['resolvido', semVale ? 'Já corrigida' : 'Resolvido'], ['continua', semVale ? 'Ainda existe' : 'Continua']].concat(semVale ? [] : [['vale', 'Mandar para a área decidir']]).map(function (y) { return '<button type="button" class="chip' + (x.resultado === y[0] ? ' ativo' : '') + '" data-acao="anterior" data-r="' + h(a.r) + '" data-v="' + y[0] + '">' + y[1] + '</button>'; }).join('') + '</div>' +
+        (x.resultado === 'vale' ? '<p class="seg-sub">De quem é?</p>' + (quem.length > 1 ? '<div class="seg-chips">' + quem.map(function (m) { return '<button type="button" class="chip' + (x.matricula === m ? ' ativo' : '') + '" data-acao="valeQuem" data-r="' + h(a.r) + '" data-v="' + h(m) + '">' + h(m) + '</button>'; }).join('') + '</div>' : '') +
           '<div class="campo"><input data-vale="' + h(a.r) + '" inputmode="numeric" placeholder="Matrícula" value="' + h(x.matricula || '') + '"></div>' : '') + '</div>';
     }).join('');
 }
@@ -1423,9 +1436,12 @@ document.addEventListener('click', function (ev) {
   if (a === 'novaIrr') { f.nova = { desvio: '', foto: '' }; f.busca = ''; return desenhar(); }
   if (a === 'cancelarIrr') { f.nova = null; return desenhar(); }
   if (a === 'escolherDesvio') { f.nova.desvio = v; return desenhar(); }
+  if (a === 'areaIrr') { f.nova.categoria = f.nova.categoria === v ? '' : v; return desenhar(); }
+  if (a === 'culpaNova') { f.nova.culpaDoCondutor = v; return desenhar(); }
+  if (a === 'culpaIrr') { f.irr[+b.dataset.i].culpaDoCondutor = v; return desenhar(); }
   if (a === 'addEnvolvido') { f.nova.envolvidosTxt = (f.nova.envolvidosTxt ? f.nova.envolvidosTxt + ', ' : '') + v; return desenhar(); }
   if (a === 'fotoNova') return pedirFoto(function (id) { f.nova.foto = id; });
-  if (a === 'addIrr') { f.irr.push({ desvio: f.nova.desvio, envolvidos: String(f.nova.envolvidosTxt || '').split(/[,;\s]+/).filter(String), foto: f.nova.foto, obs: f.nova.obs || '', solucionadaNaHora: !!f.nova.solucionadaNaHora }); f.nova = null; return desenhar(); }
+  if (a === 'addIrr') { f.irr.push({ desvio: f.nova.desvio, envolvidos: String(f.nova.envolvidosTxt || '').split(/[,;\s]+/).filter(String), foto: f.nova.foto, obs: f.nova.obs || '', solucionadaNaHora: !!f.nova.solucionadaNaHora, categoria: f.nova.categoria || '', culpaDoCondutor: f.nova.culpaDoCondutor || '' }); f.nova = null; return desenhar(); }
   if (a === 'tirarIrr') { f.irr.splice(+b.dataset.i, 1); return desenhar(); }
   if (a === 'blitzResp') { f.resp[b.dataset.k] = v; return desenhar(); }
   if (a === 'anterior') {
@@ -1497,13 +1513,14 @@ document.addEventListener('click', function (ev) {
     return concluir(reg, reg.retido ? 'VEÍCULO RETIDO: não saia com ele até um superior liberar.' : 'Checklist veicular salvo.'); }
   if (a === 'salvarSqp' && placaForaDaFrota(f.placa) && falta(avisoDePlacaFora(f.placa))) return;
   if (a === 'salvarSqp' && f.nova && falta('Acrescente ou cancele a irregularidade aberta, na etapa 2.')) return;
-  if (a === 'salvarSqp' && valeSemQuem(f, chavesDoSqp(f)) && falta('Diga quem vai arcar com cada vale (a matrícula).')) return;
+  if (a === 'salvarSqp' && f.irr.some(function (x) { return faltaCulpa(x, temCondutorNaInspecao(f)); }) && falta('Na etapa 2, diga se o condutor teve culpa na irregularidade de frota.')) return;
+  if (a === 'salvarSqp' && valeSemQuem(f, chavesDoSqp(f)) && falta('Diga de quem é (a matrícula) em cada item mandado para a área decidir.')) return;
   if (a === 'salvarSqp') { var antS = anteriorParaEnviar(f, chavesDoSqp(f));
     return concluir({ id: f.id, tipo: 'sqp', inspecao: { equipe: f.equipe, obra: String(f.obra || '').trim(), local: f.local, placa: f.placa, condutor: soPlaca(f.placa) ? matsDoTexto(f.condutor)[0] || '' : '', irregularidades: f.irr, anterior: antS, integrantes: matsDoTexto(f.integrantesTxt), responsavel: matriculaDoResponsavel(f), fotos: f.fotos.slice() } },
       'Inspeção SQP salva (' + f.irr.length + ' irregularidade(s)' + (antS.length ? ', ' + antS.length + ' pendente(s) conferido(s)' : '') + ').'); }
   if (a === 'salvarBlitz' && !String(f.alvoId).trim() && falta('Diga quem ou o que foi inspecionado (matrícula, placa ou prefixo).')) return;
   if (a === 'salvarBlitz' && placaForaDaFrota(placaDaBlitz(f)) && falta(avisoDePlacaFora(placaDaBlitz(f)))) return;
-  if (a === 'salvarBlitz' && valeSemQuem(f, chavesDaBlitz(f)) && falta('Diga quem vai arcar com cada vale (a matrícula).')) return;
+  if (a === 'salvarBlitz' && valeSemQuem(f, chavesDaBlitz(f)) && falta('Diga de quem é (a matrícula) em cada item mandado para a área decidir.')) return;
   if (a === 'salvarBlitz') {
     /* Os envolvidos de cada não conforme: a pessoa inspecionada; na equipe, quem estava presente (como o Controle da Blitz
        de hoje faz com os integrantes); no veículo, quem conduz. */
