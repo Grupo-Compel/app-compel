@@ -1170,7 +1170,8 @@ var TESTES = {
     afirmar(/^[A-Za-z0-9_-]{8,40}$/.test(r.chave || ''), 'o relato devia levar a chave contra repetição, no formato do Núcleo: ' + r.chave);
     afirmar(r.contexto && r.contexto.tela === 'APP-07', 'a tela do contexto devia ser a de onde a pessoa veio (APP-07), e veio ' + (r.contexto && r.contexto.tela));
     afirmar(r.contexto.versaoApp && r.contexto.fuso === 'America/Campo_Grande' && /^\d{4}-\d{2}-\d{2}T/.test(r.contexto.hora) && Array.isArray(r.contexto.erros), 'o contexto devia ter versão, fuso, hora e erros');
-    afirmar(/^data:image\/jpeg;base64,/.test(r.foto || '') && r.foto.length < 2000000, 'o print devia ir reduzido, em JPEG e abaixo de 2 MB');
+    afirmar(r.foto && r.foto.origem === 'TELA' && r.foto.tipo === 'image/jpeg' && r.foto.base64.length > 1000 && r.foto.base64.length < 1200000, 'a foto da tela devia ir sozinha e primeiro: ' + JSON.stringify(r.foto || null).slice(0, 120) + ' ' + r.contexto.retrato);
+    afirmar(/^data:image\/jpeg;base64,/.test((r.fotos || [])[0] || '') && r.fotos[0].length < 2000000, 'o print anexado devia ir depois, reduzido, em JPEG e abaixo de 2 MB');
     afirmar(/^anexada, \d+ KB$/.test(r.contexto.foto || ''), 'o contexto devia dizer que o print foi anexado, e de que tamanho: ' + r.contexto.foto);
     afirmar(txt.indexOf(x.cpf) < 0 && txt.indexOf(formatado(x.cpf)) < 0, 'o relato não pode levar CPF');
     afirmar((await texto(p, '#codigo')) === 'APP-07', 'depois de enviar, devia voltar à tela de onde veio');
