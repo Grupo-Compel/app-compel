@@ -61,6 +61,7 @@ function novaChave() {
 function formVazio(manter) {
   return {
     fotos: [],   // [{ link, url (miniatura local, não vai ao rascunho) }]
+    idItem: '', motivo: '', antes: null,   // preenchidos só ao corrigir um item reprovado; `antes` guarda a despesa nova pela metade
     valor: '', data: hojeISO(), fornecedor: '', idClassificacao: '', idLinha: '',
     descricao: '', numDocumento: '',
     tipoDocumento: (manter && manter.tipoDocumento) || 'CUPOM',
@@ -103,7 +104,9 @@ function guardarRascunho() {
     // (salvou, voltou à lista, enviou); apagar aqui, a cada redesenho, destruía o rascunho antes de a abertura lê-lo.
     if (!S.idCaixa || S.tela !== 'form') return;
     var f = JSON.parse(JSON.stringify(F));
-    f.fotos = f.fotos.map(function (x) { return { link: x.link }; });
+    var soLink = function (x) { return { link: x.link }; };
+    f.fotos = f.fotos.map(soLink);
+    if (f.antes) f.antes.fotos = f.antes.fotos.map(soLink);
     sessionStorage.setItem(CHAVE_RASCUNHO, JSON.stringify({ idCaixa: S.idCaixa, f: f }));
   } catch (e) { /* vigia: sem armazenamento a tela funciona igual; só perde a recuperação depois da câmera */ }
 }
@@ -175,20 +178,41 @@ function carregarCaixas() {
   });
 }
 
-function abrirCaixa(id, rascunho) {
+function abrirCaixa(id, rascunho, aviso) {
   S.idCaixa = id; S.msg = ''; S.info = ''; S.tela = 'abrindo'; desenhar();
   return Promise.all([pedir({ acao: 'caixa', idCaixa: id }), S.classes.length ? Promise.resolve({ ok: true, itens: S.classes }) : pedir({ acao: 'classificacoes' })])
     .then(function (v) {
       var cx = v[0], cl = v[1];
       if (!cx.ok || !cl.ok) {
-        S.tela = 'erro'; S.msg = (!cx.ok ? cx.erro : cl.erro) || 'Não consegui abrir o caixa.';
+        S.tela = 'erro'; S.msg = (aviso ? aviso + ' ' : '') + ((!cx.ok ? cx.erro : cl.erro) || 'Não consegui abrir o caixa.');
         return desenhar();
       }
       S.detalhe = cx; S.classes = cl.itens || [];
       F = rascunho ? Object.assign(formVazio(), rascunho) : formVazio();
+      // Rascunho de correção de um item que já não espera correção (alguém corrigiu pelo site): volta a despesa nova.
+      if (F.idItem && !paraCorrigir(F.idItem)) F = F.antes || formVazio();
       if (rascunho) { S.info = 'Continuando de onde você parou.'; }
+      if (aviso) S.info = aviso;
       S.tela = 'form'; desenhar();
     });
+}
+
+function paraCorrigir(idItem) {
+  return ((S.detalhe && S.detalhe.paraCorrigir) || []).filter(function (i) { return i.idItem === idItem; })[0] || null;
+}
+
+/* O item reprovado abre no mesmo formulário, preenchido. Sem linha do caixa: ela não muda na correção (carta nº 5 do Financeiro). */
+function corrigir(idItem) {
+  var i = paraCorrigir(idItem);
+  if (!i || S.ocupado) return;
+  F = Object.assign(formVazio(), {
+    idItem: i.idItem, motivo: i.motivo || '', antes: F,
+    fotos: (i.links || []).map(function (l) { return { link: l }; }),
+    valor: i.valor ? Number(i.valor).toFixed(2).replace('.', ',') : '', data: i.dataDespesa || '', fornecedor: i.fornecedor || '',
+    idClassificacao: i.idClassificacao || '', descricao: i.descricao || '', numDocumento: i.numDocumento || '',
+    tipoDocumento: i.tipoDocumento || 'CUPOM'
+  });
+  S.msg = ''; S.info = ''; desenhar(); window.scrollTo(0, 0);
 }
 
 /* A foto: reduzida pela casca, guardada no servidor NA HORA. Assim, se o sinal cai depois, a foto não se perde; e se a
@@ -238,14 +262,22 @@ function salvar() {
   if (falta) { S.msg = falta; return desenhar(); }
   if (S.ocupado) return;
   S.ocupado = true; S.msg = ''; S.info = 'Salvando…'; desenhar();
+  var corrigindo = F.idItem;
   pedir({
-    acao: 'lancarItem', chave: F.chave, idCaixa: S.idCaixa, idLinha: F.idLinha,
+    acao: corrigindo ? 'corrigirItem' : 'lancarItem', chave: F.chave, idCaixa: S.idCaixa,
+    idItem: corrigindo || undefined, idLinha: corrigindo ? undefined : F.idLinha,
     dataDespesa: F.data, fornecedor: String(F.fornecedor).trim(), idClassificacao: F.idClassificacao,
     descricao: String(F.descricao).trim(), tipoDocumento: F.tipoDocumento, numDocumento: String(F.numDocumento).trim(),
     valor: lerValor(F.valor), links: F.fotos.map(function (x) { return x.link; })
   }).then(function (r) {
     S.ocupado = false; S.info = '';
     if (!r.ok) { S.msg = r.erro || 'Não consegui salvar. Tente de novo.'; return desenhar(); }
+    if (corrigindo) {
+      // Recarrega o caixa (o item sai da lista e o saldo muda) e devolve a despesa nova que estava pela metade.
+      var antes = F.antes || formVazio();
+      F = antes; guardarRascunho();   // a despesa nova fica no aparelho mesmo que a releitura do caixa falhe
+      return abrirCaixa(S.idCaixa, antes, 'Despesa corrigida: voltou para análise.');
+    }
     S.ultimo = r;
     F = formVazio(F);
     S.tela = 'feito'; limparRascunho(); desenhar();
@@ -269,7 +301,10 @@ function enviarPrestacao() {
 }
 
 function voltar() {
+  // Com foto subindo ou gravação em curso o formulário não troca: a foto cairia na despesa errada (Revisão, carta 2193 L1).
+  if (S.ocupado) return;
   S.msg = ''; S.info = '';
+  if (S.tela === 'form' && F.idItem) { F = F.antes || formVazio(); desenhar(); return window.scrollTo(0, 0); }
   if (S.tela === 'form' || S.tela === 'feito' || S.tela === 'confirmarEnvio') {
     if (S.caixas.length > 1) { S.tela = 'lista'; limparRascunho(); return desenhar(); }
   }
@@ -324,8 +359,13 @@ function telaForm() {
     return [l.id, l.descricao + (l.classificacao ? ' — ' + l.classificacao : '')];
   }));
   var classes = S.classes.map(function (k) { return [k.id, k.nome]; });
-  return '<h1 class="fin-h1">Nova despesa</h1>' +
+  var reprovados = F.idItem ? '' : (S.detalhe.paraCorrigir || []).map(function (i) {
+    return '<div class="fin-reprovado"><b>' + h(i.fornecedor) + ' · R$ ' + h(i.valorTexto) + '</b><small>Reprovada: ' + h(i.motivo || 'sem motivo informado') + '</small>' +
+      '<button type="button" class="btn" data-acao="corrigir" data-id="' + h(i.idItem) + '">Corrigir item reprovado</button></div>';
+  }).join('');
+  return '<h1 class="fin-h1">' + (F.idItem ? 'Corrigir despesa' : 'Nova despesa') + '</h1>' +
     '<div class="fin-resumo"><b>' + h(c.tipo) + ' · ' + h(c.mes) + '</b><br>Recebido R$ ' + h(c.aprovado) + ' · prestado R$ ' + h(c.prestado) + ' · falta R$ ' + h(c.saldo) + '</div>' +
+    reprovados + (F.idItem ? '<div class="aviso atencao">Reprovada: ' + h(F.motivo || 'sem motivo informado') + '</div>' : '') +
     '<h2 class="fin-h2">1. Fotos dos comprovantes (pode tirar várias: boleto, comprovante, nota)</h2>' +
     '<div id="quadroFotos">' + quadroDasFotos() + '</div>' +
     '<h2 class="fin-h2">2. A despesa</h2>' +
@@ -334,12 +374,12 @@ function telaForm() {
     '<label class="fin-campo"><span>Data</span><input data-campo="data" type="date" max="' + hojeISO() + '" value="' + h(F.data) + '"></label></div>' +
     '<label class="fin-campo"><span>Onde foi</span><input data-campo="fornecedor" maxlength="60" autocomplete="off" placeholder="Ex.: Posto Ipiranga" value="' + h(F.fornecedor) + '"></label>' +
     '<label class="fin-campo"><span>Tipo de gasto</span><select data-campo="idClassificacao">' + opcoes(classes, F.idClassificacao, 'Escolha…') + '</select></label>' +
-    '<label class="fin-campo"><span>Em que linha do caixa entra</span><select data-campo="idLinha">' + opcoes(linhas, F.idLinha) + '</select></label>' +
+    (F.idItem ? '' : '<label class="fin-campo"><span>Em que linha do caixa entra</span><select data-campo="idLinha">' + opcoes(linhas, F.idLinha) + '</select></label>') +
     '<label class="fin-campo"><span>O que foi (opcional)</span><textarea data-campo="descricao" maxlength="120" placeholder="Ex.: almoço da equipe">' + h(F.descricao) + '</textarea></label>' +
     '<div class="fin-dois">' +
     '<label class="fin-campo"><span>Documento</span><select data-campo="tipoDocumento">' + opcoes(TIPOS_DOC, F.tipoDocumento) + '</select></label>' +
     '<label class="fin-campo"><span>Número (opcional)</span><input data-campo="numDocumento" autocomplete="off" value="' + h(F.numDocumento) + '"></label></div>' +
-    '<div class="fin-rodape"><button type="button" class="btn" data-acao="salvar"' + (falta || S.ocupado ? ' disabled' : '') + '>Salvar despesa</button>' +
+    '<div class="fin-rodape"><button type="button" class="btn" data-acao="salvar"' + (falta || S.ocupado ? ' disabled' : '') + '>' + (F.idItem ? 'Salvar e reenviar' : 'Salvar despesa') + '</button>' +
     (falta ? '<p class="fin-falta">' + h(falta) + '</p>' : '') +
     '</div>';
 }
@@ -374,7 +414,7 @@ function telaEnviado() {
 function desenhar() {
   var corpo = $('corpo');
   if (typeof Casca.barra === 'function') {
-    Casca.barra({ voltar: voltar, rotulo: S.tela === 'form' && S.caixas.length > 1 ? 'Meus caixas' : 'Início do app' });
+    Casca.barra({ voltar: voltar, rotulo: S.tela === 'form' && F.idItem ? 'Voltar sem corrigir' : (S.tela === 'form' && S.caixas.length > 1 ? 'Meus caixas' : 'Início do app') });
   }
   var t = S.tela, tela = '';
   if (t === 'abrindo') tela = '<div class="carregando">Abrindo…</div>';
@@ -425,6 +465,7 @@ function ligar() {
     if (a === 'foto') { $('arquivoFoto').value = ''; return $('arquivoFoto').click(); }
     if (a.indexOf('tirarFoto-') === 0) { F.fotos.splice(parseInt(a.slice(10), 10), 1); F.chave = novaChave(); return desenhar(); }
     if (a === 'salvar') return salvar();
+    if (a === 'corrigir') return corrigir(el.getAttribute('data-id'));
     if (a === 'outra') { S.msg = ''; S.tela = 'form'; return desenhar(); }
     if (a === 'querEnviar') { S.chaveEnvio = novaChave(); S.msg = ''; S.tela = 'confirmarEnvio'; return desenhar(); }
     if (a === 'enviarMesmo') return enviarPrestacao();
