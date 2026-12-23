@@ -334,7 +334,7 @@ function obrasDoDia(dia, prefixo) {
 }
 function rotuloDoAlvo(dia, prefixo, alvo) {
   var o = obrasDoDia(dia, prefixo).filter(function (x) { return x[0] === alvo; })[0];
-  return o ? o[1] : alvo ? (alvo.charAt(0) === '#' ? 'atendimento sem NR' : 'obra ' + alvo) : '';
+  return o ? o[1] : alvo ? (alvo.charAt(0) === '#' ? 'atendimento sem ID do Acionamento' : 'obra ' + alvo) : '';
 }
 /*
  * A EMERGÊNCIA NÃO É OBRA (Dalton, 15/10/2026: "no app, quando é uma emergência, vários campos sinalizam a
@@ -342,8 +342,8 @@ function rotuloDoAlvo(dia, prefixo, alvo) {
  * os textos falam em atendimento e local. A folha da programação continua falando em obra. No dia que só
  * tem atendimento, os toques também; no dia com os dois, "obra ou atendimento".
  */
-function comNR(n) { return /^NR/i.test(String(n)) ? String(n) : 'NR ' + n; }
-function nomeDoAtendimento(d) { return d.form.tipoDia === 'PLANTAO' ? 'plantão' : d.form.obra ? 'atendimento ' + comNR(d.form.obra) : 'atendimento sem NR'; }
+function comNR(n) { return 'Acionamento ' + String(n).replace(/^NR\s*/i, ''); }
+function nomeDoAtendimento(d) { return d.form.tipoDia === 'PLANTAO' ? 'plantão' : d.form.obra ? comNR(d.form.obra) : 'atendimento sem ID do Acionamento'; }
 function oQueTemNoDia(dia, prefixo) {
   var pac = pacoteDe(dia), p = String(prefixo || '').toUpperCase();
   var obra = ((pac && pac.folhas) || []).some(function (f) { return String(f.p).toUpperCase() === p && f.obra; });
@@ -1121,7 +1121,7 @@ function cartoesDeEmergencia(dia, extras) {
     '<button type="button" class="btn" data-acao="extra">Abrir uma folha de atendimento emergencial</button>' +
     '<div class="ajuda">Uma folha por atendimento. Serve também para o plantão sem acionamento e o homem-hora (à disposição do cliente).</div></div>';
   extras.forEach(function (d) {
-    h += '<div class="cartao folha"><div class="linha1"><b>' + esc(d.form.prefixo || 'Sem equipe') + '</b> · ' + (d.form.obra ? '<b>' + esc(comNR(d.form.obra)) + '</b>' : d.form.tipoDia === 'PLANTAO' ? 'plantão' : 'sem NR') +
+    h += '<div class="cartao folha"><div class="linha1"><b>' + esc(d.form.prefixo || 'Sem equipe') + '</b> · ' + (d.form.obra ? '<b>' + esc(comNR(d.form.obra)) + '</b>' : d.form.tipoDia === 'PLANTAO' ? 'plantão' : 'sem ID do Acionamento') +
       ' <span class="chip ' + d.estado + '">' + esc(NOME_DO_ESTADO[d.estado]) + '</span></div><div class="fraco">Folha sem programação' + (d.form.municipio ? ' · ' + esc(d.form.municipio) : '') + '</div>' +
       '<button type="button" class="btn medio secundario" data-abrir-diario="' + esc(d.id) + '">' + (d.estado === 'rascunho' ? 'Continuar o diário' : 'Ver o diário') + '</button></div>';
   });
@@ -1280,7 +1280,7 @@ function telaDiario() {
   /* 5. a obra */
   if (!plantao) {
     h += '<div class="cartao secao">' + cab(f ? 'A obra' : 'O atendimento') +
-      (f ? '<div id="f-obra" class="media">Documento (projeto / NR): <b>' + esc(x.obra || '—') + '</b></div>' : campoTexto('obra', 'Número da NR (a ocorrência da Energisa)' + (hh ? ' — opcional no homem-hora' : ''), x, ' style="text-transform:uppercase"')) +
+      (f ? '<div id="f-obra" class="media">Documento (projeto / ID do Acionamento): <b>' + esc(x.obra || '—') + '</b></div>' : campoTexto('obra', 'ID do Acionamento (a ocorrência da Energisa)' + (hh ? ' — opcional no homem-hora' : ''), x, ' style="text-transform:uppercase"')) +
       campoTexto('municipio', 'Município', x, ' style="text-transform:uppercase"') +
       '<div class="duas"><div>' + campoTexto('alim', 'Alimentador', x, ' maxlength="8" style="text-transform:uppercase"') + '</div><div>' + campoTexto('ponto', 'Ponto elétrico', x, ' maxlength="16" style="text-transform:uppercase"') + '</div></div>' +
       '<div class="duas"><div id="f-atividade"><label for="i-atividade">Atividade</label><select id="i-atividade" data-f="atividade">' + opcoes(L.atividades || [], x.atividade) + '</select></div>' +
