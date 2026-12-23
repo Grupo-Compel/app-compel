@@ -1598,13 +1598,13 @@ var TESTES = {
     var y = loginComAna({ modulos: [OP] }), b = await abrir(y.L, { modoOperacao: 'servidor' }), q = b.page;
     await entrarCpf(q, formatado(y.cpf), 'senha-da-ana'); await esperarTexto(q, 'Olá, Ana');
     // Relato do Dalton (30/11, depois da virada do Financeiro): o acesso rápido da Operação sumia no modo servidor e a pessoa só
-    // achava o sistema em Sistemas completos. O botão volta, com a mesma regra de perfil, e abre o MESMO destino do cartão.
+    // achava o sistema em Sistemas completos. O botão volta, com a mesma regra de perfil, e abre o app de campo.
     afirmar(!!(await q.$('#atalhos [data-atalho="diario"]')), 'no modo servidor o Diário da equipe segue no acesso rápido, para quem tem o perfil');
     afirmar(!!(await q.$('#modulos .n-modulo[data-i="0"]')), 'no modo servidor o cartão da Operação aparece');
     var aguardar = b.ctx.waitForEvent('page');
     await q.click('#modulos .n-modulo[data-i="0"]');
     var janela = await aguardar;
-    await janela.waitForURL(/modulo\.teste\.invalid\/operacao\/celular#t=tok-/);
+    await janela.waitForURL(/modulo\.teste\.invalid\/operacao\/entrar#t=tok-/);   // o módulo completo (carta Operação → App nº 1)
     afirmar(janela.url().indexOf('?t=') < 0, 'o token da Operação nova vai no fragmento (#t=), que não chega ao registro do servidor: ' + janela.url());
     afirmar(!/blocos/.test(q.url()), 'o app não podia abrir a tela guardada do bloco antigo: ' + q.url());
     var aguardar2 = b.ctx.waitForEvent('page');

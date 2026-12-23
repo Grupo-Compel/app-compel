@@ -561,7 +561,7 @@ function blocoDeDuvidas() {
   for (var i = 0; i < ms.length; i++) { if (ms[i].modulo === 'SUPORTE' && ms[i].liberado !== false && ms[i].url) { var b = telaDoCelular(ms[i]); if (b) return b; } }
   return null;
 }
-function abrirModulo(i, tela) {
+function abrirModulo(i, tela, completo) {
   var p = pessoaAtual(), m = p && p.modulos[i];
   if (!m || !m.url || m.liberado === false || !/^https:\/\/\S+$/.test(m.url)) return;
   var b = abreNoCelular(m);
@@ -569,7 +569,7 @@ function abrirModulo(i, tela) {
   if (!comSinal()) return mostrarErro('Sem sinal: as telas do sistema só abrem com sinal.');
   var janela = cascaAbrirJanela();
   E.ocupado = true; E.erro = ''; desenhar();
-  return cascaAbrirComToken(p, m.modulo, m.url, janela, tela).then(function (r) {
+  return cascaAbrirComToken(p, m.modulo, m.url, janela, tela, completo).then(function (r) {
     E.ocupado = false;
     if (r.termo) { E.termo = r.termo; return irPara('termo'); }
     if (r.pedirCpf) return exigirEntrada(true, r.erro, 'abrirModulo');
@@ -1662,7 +1662,8 @@ document.addEventListener('click', function (ev) {
   if (a === 'irPrimeiro') return irPara('primeiro');
   if (a === 'irEsqueci') return irPara('esqueci');
   if (a === 'irEntrar') { E.memoria = null; return irPara('entrar'); }
-  if (a === 'abrirModulo') return abrirModulo(+b.getAttribute('data-i'));
+  // O cartão de "Sistemas completos" abre o sistema inteiro; o Acesso rápido da Operação segue no app de campo.
+  if (a === 'abrirModulo') return abrirModulo(+b.getAttribute('data-i'), undefined, true);
   if (a === 'atalho') return abrirAtalho(b.getAttribute('data-bloco'), b.getAttribute('data-atalho'));
   if (a === 'aceitarTermo') return aceitarTermo();
   if (a === 'enviarBloco') return enviarBloco(b.getAttribute('data-bloco'), 'Enviar agora');

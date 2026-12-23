@@ -170,7 +170,7 @@ function cascaSistemaNovoDe(modulo, url) {
    fragmento junto do token para o sistema abrir já nela. Só no servidor novo e só no formato do catálogo: no Apps Script não
    há para onde levar, e um valor solto nunca vira pedaço de endereço. */
 var CASCA_CODIGO_DE_TELA = /^[A-Z]{2,6}-\d{1,3}$/;
-function cascaAbrirComToken(pessoaGuardada, modulo, url, janela, tela) {
+function cascaAbrirComToken(pessoaGuardada, modulo, url, janela, tela, completo) {
   var fechar = function (r) { if (janela) janela.close(); return r; };
   if (!url || !/^https:\/\/\S+$/.test(url)) return Promise.resolve(fechar({ erro: 'O endereço deste sistema está com defeito na planilha. Avise a administração.' }));
   if (navigator.onLine === false) return Promise.resolve(fechar({ erro: 'Sem sinal: as telas do sistema só abrem com sinal.' }));
@@ -187,7 +187,9 @@ function cascaAbrirComToken(pessoaGuardada, modulo, url, janela, tela) {
        mesmo servidor, que o bloco declara (sistemaNoServidorNovo). Só vale quando o url do login termina exatamente na porta: o url
        do Apps Script não termina, e abre como sempre. O token vai no fragmento (decisão nº 38), como na Operação. */
     var sn = cascaSistemaNovoDe(modulo, url), noServidorNovo = !!sn;
-    var destino = noFragmento ? new URL(url).origin + CAMINHO_DO_CELULAR_DA_OPERACAO + '#t=' + encodeURIComponent(t.token)
+    /* `completo` (carta Operação → App nº 1, decisão do Dalton de 01/12): o cartão de "Sistemas completos" abre o módulo web no
+       próprio endereço do login (/operacao/entrar, que também lê o #t=); o Diário da equipe continua no app de campo. */
+    var destino = noFragmento ? (completo ? url : new URL(url).origin + CAMINHO_DO_CELULAR_DA_OPERACAO) + '#t=' + encodeURIComponent(t.token)
       : noServidorNovo ? new URL(url).origin + sn.abre + '#t=' + encodeURIComponent(t.token) + (CASCA_CODIGO_DE_TELA.test(tela || '') ? '&tela=' + tela : '')
       : url + (url.indexOf('?') >= 0 ? '&' : '?') + 't=' + encodeURIComponent(t.token);
     if (janela) janela.location.href = destino; else location.href = destino;
