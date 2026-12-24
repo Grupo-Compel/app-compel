@@ -180,6 +180,9 @@ function novoLogin() {
           if (!corpo.matricula) return { ok: false, pedirMatricula: true, erro: 'Informe a sua matrícula.' };
           if (corpo.matricula !== p.matricula) return { ok: false, erro: 'A matrícula não confere.', restantes: 2 };
         }
+        // A segunda confirmação (decisão 273): `L.prova` = 'CODIGO' ou 'NASCIMENTO' liga, como a chave do login.
+        if (L.prova === 'CODIGO' && corpo.codigo !== '123456') return { ok: false, pedirProva: 'CODIGO', erro: corpo.codigo ? 'Não foi possível confirmar seus dados.' : 'Mandamos um código para an***@e***.com.' };
+        if (L.prova === 'NASCIMENTO' && corpo.nascimento !== '31/05/1990') return { ok: false, pedirProva: 'NASCIMENTO', erro: corpo.nascimento ? 'Não foi possível confirmar seus dados.' : 'Informe a sua data de nascimento.' };
         p.senha = corpo.senha; p.email = corpo.email; return L.resposta(p);
       case 'trocarSenha':
         if (!p || p.senha !== corpo.senhaAtual) return { ok: false, erro: 'A senha atual não confere.' };
@@ -2384,6 +2387,37 @@ var TESTES = {
   /* Quem tem matrícula e ainda não tem senha (carta nº 26 do Núcleo): a matrícula certa volta semSenha + pedirMatricula;
      o app leva para criar a senha, com o CPF e a matrícula já nos campos, e manda a matrícula no criarSenha. A forma
      antiga (etapa MATRICULA) continua aceita. */
+  /* O primeiro acesso com a segunda confirmação (decisão 273): o campo aparece na mesma tela, o que foi digitado fica, e o
+     pedido diz `comProva` para o login saber que este app tem onde digitar. */
+  T105_primeiro_acesso_com_codigo_ou_data: async function () {
+    var casos = [['CODIGO', '#codigoEmail', '12a3456', '123456', '000000'], ['NASCIMENTO', '#nascimento', '31051990', '31/05/1990', '01/01/1990']];
+    for (var i = 0; i < casos.length; i++) {
+      var caso = casos[i], x = loginComAna(); x.L.pessoas[x.cpf].senha = ''; x.L.prova = caso[0];
+      var a = await abrir(x.L, { largura: 360 }), p = a.page;
+      await p.click('[data-acao="irPrimeiro"]'); await p.waitForSelector('#senha2');
+      await p.fill('#cpf', x.cpf); await p.fill('#email', 'ana@exemplo.com');
+      await p.fill('#senha', 'senha-nova-1'); await p.fill('#senha2', 'senha-nova-1');
+      afirmar(!(await p.$(caso[1])), 'sem pedido do login, o campo não aparece');
+      await p.click('[data-acao="criarSenha"]'); await p.waitForSelector(caso[1]);
+      afirmar(!!(await p.$('#ok')) && !(await p.$('#erro')), 'o primeiro pedido é aviso, não erro');
+      afirmar((await p.$eval('#senha2', function (c) { return c.value; })) === 'senha-nova-1', 'a senha digitada fica');
+      await p.fill(caso[1], caso[4]); await p.click('[data-acao="criarSenha"]'); await esperarTexto(p, 'Não foi possível confirmar');
+      afirmar((await p.$eval(caso[1], function (c) { return c.value; })) === caso[4], 'o digitado continua no campo');
+      if (caso[0] === 'CODIGO') {
+        await p.click('[data-acao="semCodigo"]'); await p.waitForSelector('#ok');
+        afirmar(x.L.pedidos[x.L.pedidos.length - 1].semCodigo === true, '"Não recebi" vai como semCodigo');
+      }
+      await p.fill(caso[1], ''); await p.type(caso[1], caso[2]);
+      if (caso[0] === 'CODIGO') await p.fill(caso[1], caso[3]);
+      await p.click('[data-acao="criarSenha"]'); await esperarTexto(p, 'Olá, Ana');
+      var cr = x.L.pedidos.filter(function (q) { return q.acao === 'criarSenha'; });
+      afirmar(cr.every(function (q) { return q.comProva === true; }), 'todo criarSenha diz comProva');
+      var ultimo = cr[cr.length - 1];
+      afirmar((ultimo.codigo || ultimo.nascimento) === caso[3], 'o valor vai ao login: ' + caso[0]);
+      afirmar((await p.evaluate(function () { return E.prova; })) === null, 'o campo não fica armado depois');
+      await a.ctx.close();
+    }
+  },
   T51_matricula_de_quem_nao_tem_senha: async function () {
     var x = loginComAna(); x.L.exigeMatricula = true; x.L.pessoas[x.cpf].senha = '';
     var a = await abrir(x.L), p = a.page;

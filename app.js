@@ -295,7 +295,27 @@ function entrarComoEscolhida() {
           function (e) { return e && e.semEndereco ? mostrarErro('O app ainda não está ligado ao login.') : entrarSemSinal(chave, senha, e && e.msg); });
 }
 
-function criarSenha() {
+/* A segunda confirmação do primeiro acesso (decisão 273): o login pede o código mandado ao e-mail da ficha ou a data de
+   nascimento. O campo aparece na mesma tela, com o que já foi digitado. O primeiro pedido é aviso; a recusa é erro. */
+function pedirProva(r, soPedido) {
+  var novo = !E.prova || E.prova.tipo !== r.pedirProva;
+  E.prova = { tipo: r.pedirProva };
+  if (soPedido) { E.ok = r.erro || ''; E.erro = ''; E.ocupado = false; desenhar(); } else mostrarErro(r.erro || 'Não foi possível confirmar seus dados.');
+  var c = $(r.pedirProva === 'CODIGO' ? 'codigoEmail' : 'nascimento'); if (c && (novo || soPedido)) c.focus();
+}
+function campoDaProva() {
+  if (!E.prova) return '';
+  if (E.prova.tipo === 'CODIGO') return campo('codigoEmail', 'Código que chegou no e-mail', 'type="tel" inputmode="numeric" autocomplete="one-time-code" maxlength="6"', 'São 6 números e vale por 15 minutos.') +
+    botao('semCodigo', 'Não recebi ou não uso mais esse e-mail', false, true, E.ocupado);
+  return campo('nascimento', 'Sua data de nascimento', 'type="tel" inputmode="numeric" autocomplete="bday" placeholder="dd/mm/aaaa" maxlength="10"', 'Dia, mês e ano. Se não conferir, fale com o RH da sua base.');
+}
+function comBarras(v) {
+  var d = soDigitos(v).slice(0, 8);
+  return [d.slice(0, 2), d.slice(2, 4), d.slice(4)].filter(Boolean).join('/');
+}
+
+function criarSenha(semCodigo) {
+  var codigo = soDigitos(($('codigoEmail') || {}).value), nascimento = String(($('nascimento') || {}).value || '').trim();
   var cpf = soDigitos(($('cpf') || {}).value), email = String(($('email') || {}).value || '').trim();
   var s1 = String(($('senha') || {}).value || ''), s2 = String(($('senha2') || {}).value || '');
   if (!cpfValido(cpf)) return mostrarErro('Confira o CPF: os 11 números não fecham.');
@@ -306,10 +326,18 @@ function criarSenha() {
   var m = lerMatricula(); if (m.visivel && !m.valor) return mostrarErro('Digite a matrícula.');
   E.ocupado = true; E.erro = ''; desenhar();
   return chaveDoCpf(cpf).then(function (chave) {
-    var corpo = { acao: 'criarSenha', cpf: cpf, email: email, senha: s1, aparelho: dadosDoAparelho() };
+    // `comProva` diz ao login que este app tem os campos da segunda confirmação (sem ele o login pede para atualizar).
+    var corpo = { acao: 'criarSenha', cpf: cpf, email: email, senha: s1, aparelho: dadosDoAparelho(), comProva: true };
     if (m.visivel) corpo.matricula = m.valor;
+    var tinhaCampo = !!E.prova, naoRecebi = semCodigo === true;
+    if (naoRecebi) corpo.semCodigo = true;
+    else if (codigo) corpo.codigo = codigo;
+    else if (nascimento) corpo.nascimento = nascimento;
     return postarAoLogin(corpo)
-      .then(function (r) { return tratarResposta(r, chave, s1, { cpf: cpf }, corpo); },
+      .then(function (r) {
+        if (r && r.ok !== true && (r.pedirProva === 'CODIGO' || r.pedirProva === 'NASCIMENTO')) return pedirProva(r, !tinhaCampo || naoRecebi);
+        return tratarResposta(r, chave, s1, { cpf: cpf }, corpo);
+      },
             function (e) { mostrarErro(e && e.semEndereco ? 'O app ainda não está ligado ao login.' : 'Não consegui falar com o login. Tente com sinal melhor.'); });
   });
 }
@@ -907,7 +935,7 @@ var CODIGOS = { entrar: 'APP-01', primeiro: 'APP-02', trocar: 'APP-03', esqueci:
 var TELAS_DE_DENTRO = ['inicio', 'avisos', 'envio', 'perfil', 'termo', 'relato', 'agenda'];
 var AJUDAS = {
   entrar: 'Entre com o seu CPF e a mesma senha do Portal. Quem já entrou neste celular aparece na lista: toque no seu nome e digite só a senha. Sem sinal, só entra quem já entrou neste celular com sinal antes. A entrada vale até o fim do dia; amanhã o app pede a senha de novo. Se o seu cadastro pedir a matrícula, o campo aparece embaixo da senha depois do primeiro "Entrar": digite só o número, como está no crachá ou no contracheque. Errar gasta uma das tentativas.',
-  primeiro: 'Primeira vez no app ou no Portal: digite o CPF, o seu e-mail e crie a senha. O e-mail é para onde vai uma senha nova se um dia você esquecer a sua. Precisa de sinal.',
+  primeiro: 'Primeira vez no app ou no Portal: digite o CPF, o seu e-mail e crie a senha. O e-mail é para onde vai uma senha nova se um dia você esquecer a sua. Depois do toque em criar, o app pode pedir mais uma confirmação: o código que chegou no e-mail da sua ficha ou a sua data de nascimento. Precisa de sinal.',
   trocar: 'Você entrou com uma senha temporária. Crie agora a sua senha, que vale também para o Portal.',
   esqueci: 'Digite o CPF. O sistema manda uma senha temporária para o e-mail cadastrado. Entre com ela, e o app pede para você criar a sua.',
   inicio: 'Em cima, o Acesso rápido: os formulários que você faz no dia a dia (checklist, relato, diário…). Cada botão abre direto o formulário, no próprio celular, mesmo sem sinal; o que você preencher vai quando houver sinal. Embaixo, os sistemas completos que você pode abrir, já com você entrado, agrupados por área. Os que estão apagados dizem o motivo. Os marcados "funciona sem sinal" abrem no próprio celular; os outros precisam de sinal.',
@@ -1006,7 +1034,7 @@ function telaEntrar() {
 function telaPrimeiro() {
   return telaDeEntrada('primeiro', '<p class="etiqueta n-secao app-sem-margem">Primeiro acesso</p>' + campoCpf() +
     campo('email', 'Seu e-mail', 'type="email" inputmode="email" autocomplete="email" placeholder="nome@dominio.com"', 'É por aqui que a senha temporária chega, se um dia você esquecer a sua.') +
-    campoSenha('senha', 'Crie uma senha', true) + campoSenha('senha2', 'Repita a senha', true) + campoMatricula() +
+    campoSenha('senha', 'Crie uma senha', true) + campoSenha('senha2', 'Repita a senha', true) + campoMatricula() + campoDaProva() +
     botao('criarSenha', E.ocupado ? 'Criando…' : 'Criar senha e entrar', E.ocupado, false, E.ocupado || !enderecoDoLogin()) + botao('irEntrar', 'Voltar', false, true));
 }
 function telaTrocar() {
@@ -1300,8 +1328,8 @@ function desenhar() {
   var guardados = {};
   // Com o campo da matrícula à vista, a senha também fica: a pessoa já a digitou e só errou ou ainda não deu a matrícula.
   // Também durante o envio (E.ocupado): o redesenho que mostra "Entrando..." vem antes da resposta, e sem isso a senha sumia antes de o servidor pedir a matrícula.
-  var comMatricula = (E.matricula || E.ocupado) && (tela === 'entrar' || tela === 'primeiro');
-  if (E.telaDesenhada === tela) ['cpf', 'email', 'matricula'].concat(comMatricula ? ['senha', 'senha2'] : []).forEach(function (id) { var c = $(id); if (c) guardados[id] = c.value; });
+  var comMatricula = (E.matricula || E.ocupado || E.prova) && (tela === 'entrar' || tela === 'primeiro');
+  if (E.telaDesenhada === tela) ['cpf', 'email', 'matricula', 'codigoEmail', 'nascimento'].concat(comMatricula ? ['senha', 'senha2'] : []).forEach(function (id) { var c = $(id); if (c) guardados[id] = c.value; });
   E.telaDesenhada = tela;
   var html = { entrar: telaEntrar, primeiro: telaPrimeiro, trocar: telaTrocar, esqueci: telaEsqueci, inicio: telaInicio, avisos: telaAvisos, envio: telaEnvio, termo: telaTermo, perfil: telaPerfil, relato: telaRelato, agenda: telaAgenda }[tela];
   $('corpo').innerHTML = html ? html() : '<div class="carregando">Abrindo…</div>';
@@ -1320,7 +1348,7 @@ function mudouOSinal() {
 }
 
 function irPara(tela, ok) {
-  E.tela = tela; E.erro = ''; E.ok = ok || ''; E.ajuda = false; E.ocupado = false; E.matricula = null;
+  E.tela = tela; E.erro = ''; E.ok = ok || ''; E.ajuda = false; E.ocupado = false; E.matricula = null; E.prova = null;
   if (tela === 'avisos') { if (E.avisos && E.avisos.lista) marcarAvisosVistos(); else buscarAvisos(); }
   if (tela === 'inicio' && !E.avisos) buscarAvisos();
   if (tela !== 'avisos') delete E.avisosNovosAntes;
@@ -1657,6 +1685,7 @@ document.addEventListener('click', function (ev) {
   if (a === 'entrarCpf') return entrarComCpf();
   if (a === 'entrarEscolhida') return entrarComoEscolhida();
   if (a === 'criarSenha') return criarSenha();
+  if (a === 'semCodigo') return criarSenha(true);
   if (a === 'trocarSenha') return trocarSenha();
   if (a === 'esqueciSenha') return esqueciSenha();
   if (a === 'irPrimeiro') return irPara('primeiro');
@@ -1680,6 +1709,7 @@ document.addEventListener('click', function (ev) {
 });
 document.addEventListener('input', function (ev) {
   if (ev.target && ev.target.id === 'cpf') ev.target.value = mascaraDoCpf(ev.target.value);
+  if (ev.target && ev.target.id === 'nascimento') ev.target.value = comBarras(ev.target.value);
   /* Mexer no CPF derruba o que veio depois dele (a matrícula e a senha), como no Portal: sem isso a matrícula de um CPF
      seguiria para outro. Tira o campo da tela sem redesenhar, senão o cursor sai do CPF. */
   // No modo da 1.18.0 o campo é de todos e fica: é a própria pessoa digitando o CPF e a matrícula dela juntos.

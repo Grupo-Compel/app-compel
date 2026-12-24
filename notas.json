@@ -1,6 +1,8 @@
 {
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
+    { "titulo": "App 1.33.0 · 24/12/2026", "itens": [
+      "No primeiro acesso, o app agora tem os campos para o código que chega no e-mail ou para a data de nascimento, quando a confirmação for pedida." ] },
     { "titulo": "App 1.32.3 · 23/12/2026", "itens": [
       "O cartão Operação, em Sistemas completos, abre a Operação inteira. O Diário da equipe continua no Acesso rápido."
     ] },
