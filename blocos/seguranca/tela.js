@@ -71,7 +71,10 @@ Casca.iniciar('seguranca').then(function (r) {
 function marcaValida(m) { return !!(m && m.valeAte && m.valeAte > new Date().toISOString()); }
 function carregarLocal() {
   return Promise.all([segConfig('pacote'), SEG_BANCO.listar('registros'), segConfig('sessao:' + S.pessoa.matricula), segConfig('baseDia:' + S.pessoa.matricula)]).then(function (v) {
-    S.pacote = v[0] || null; S.registros = v[1] || [];
+    /* No aparelho fica só o problema de quem está usando: o de outra pessoa que passou por este celular sai. */
+    var limpo = segSoOMeuProblema(v[0] || null, S.pessoa.matricula);
+    if (v[0] && v[0].problemasDeEpi && JSON.stringify(limpo.problemasDeEpi || null) !== JSON.stringify(v[0].problemasDeEpi)) segGravarConfig('pacote', limpo);
+    S.pacote = limpo; S.registros = v[1] || [];
     /* A base escolhida vale só no dia em que foi escolhida: amanhã a pessoa pode estar em outra, e gravar na base de ontem
        em silêncio é o erro que o campo existe para evitar. */
     S.baseDia = v[3] && v[3].dia === hoje() && baseValida(v[3].base) ? v[3].base : '';
@@ -473,15 +476,29 @@ function telaEpi() {
   var f = S.form = S.form || { id: novoId('epi'), tipo: 'epi', estados: {}, fotos: {}, obs: {} };
   var alvo = S.alvo || S.pessoa, itens = itensEpiDa(alvo.funcao || (S.pacote && S.pacote.pessoa.funcao));
   var html = '<div class="cartao"><button type="button" class="btn fantasma auto" data-acao="todosOk">Marcar todos como OK</button></div>';
+  /* "Já foi corrigido?" (pedido 292): só no checklist da própria pessoa, para o item que estava com problema ou faltando
+     e hoje está OK. Sem a resposta não salva. */
+  var antes = S.alvo ? null : segProblemaDeOntem(S.pacote, S.registros, S.pessoa.matricula, hoje()), semResposta = 0;
+  f.ontem = f.ontem || {}; f._antes = antes;
   itens.forEach(function (it, i) {
     var e = f.estados[it] || '';
     html += '<div class="cartao seg-item' + (e === 'problema' || e === 'falta' ? ' seg-problema' : '') + '"><b>' + h(it) + '</b><div class="seg-tres">' +
       ['ok', 'problema', 'falta'].map(function (x) { return '<button type="button" class="chip' + (e === x ? ' ativo' : '') + '" data-acao="estadoItem" data-i="' + i + '" data-v="' + x + '">' + { ok: 'OK', problema: 'Com problema', falta: 'Faltando' }[x] + '</button>'; }).join('') + '</div>' +
-      (e === 'problema' ? '<div class="campo"><input placeholder="O que houve" data-obs="' + i + '" value="' + h(f.obs[it] || '') + '"></div><button type="button" class="btn secundario auto' + (f.fotos[it] ? '' : ' seg-foto-obrig') + '" data-acao="fotoItem" data-i="' + i + '">' + (f.fotos[it] ? 'Foto tirada ✓' : 'Tirar foto') + '</button>' : '') + '</div>';
+      (e === 'problema' ? '<div class="campo"><input placeholder="O que houve" data-obs="' + i + '" value="' + h(f.obs[it] || '') + '"></div><button type="button" class="btn secundario auto' + (f.fotos[it] ? '' : ' seg-foto-obrig') + '" data-acao="fotoItem" data-i="' + i + '">' + (f.fotos[it] ? 'Foto tirada ✓' : 'Tirar foto') + '</button>' : '');
+    var estava = antes && antes.estados[it], resp = f.ontem[it];
+    if (estava && e === 'ok' && !resp) {
+      semResposta++;
+      html += '<div class="seg-ontem"><b>' + h(segQuandoFoi(antes.d, hoje())) + (estava === 'falta' ? ' você marcou que faltava: ' : ' você marcou problema em: ') + h(it) + '. Já foi corrigido?</b><span class="seg-sub">Responda para poder salvar.</span><div class="seg-ontem-botoes">' +
+        [['sim', 'Já resolveu'], ['nao', 'Ainda não']].map(function (x) { return '<button type="button" class="btn fantasma" data-acao="respOntem" data-i="' + i + '" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div></div>';
+    } else if (estava && resp) {
+      html += '<div class="seg-lido ' + (resp === 'sim' ? 'presente' : 'seg-ainda') + '"><span>Anotado: ' + (resp === 'sim' ? 'já resolveu.' : 'ainda não.' + (e === estava ? ' O item voltou para "' + (estava === 'falta' ? 'Faltando' : 'Com problema') + '".' : '')) +
+        ' <button type="button" class="seg-trocar" data-acao="respOntem" data-i="' + i + '" data-v="">Trocar resposta</button></span></div>';
+    }
+    html += '</div>';
   });
   var faltam = itens.filter(function (it) { return !f.estados[it]; }).length, semFoto = itens.filter(function (it) { return f.estados[it] === 'problema' && !f.fotos[it]; }).length;
-  html += rostoSePreciso(f) + '<button type="button" class="btn" data-acao="salvarEpi"' + (faltam || semFoto || (S.alvo && !f.rosto) ? ' disabled' : '') + '>Salvar checklist</button>' +
-    (faltam ? '<p class="seg-sub">Faltam ' + faltam + ' item(ns).</p>' : semFoto ? '<p class="seg-sub">Item com problema precisa de foto.</p>' : '');
+  html += rostoSePreciso(f) + '<button type="button" class="btn" data-acao="salvarEpi"' + (faltam || semFoto || semResposta || (S.alvo && !f.rosto) ? ' disabled' : '') + '>Salvar checklist</button>' +
+    (faltam ? '<p class="seg-sub">Faltam ' + faltam + ' item(ns).</p>' : semResposta ? '<p class="seg-sub">' + (semResposta === 1 ? 'Falta 1 resposta.' : 'Faltam ' + semResposta + ' respostas.') + '</p>' : semFoto ? '<p class="seg-sub">Item com problema precisa de foto.</p>' : '');
   f._itens = itens;
   return html;
 }
@@ -1447,7 +1464,19 @@ document.addEventListener('click', function (ev) {
   if (a === 'enviarAgora' || a === 'buscarPacote') return segGravarConfig('pacoteEm', null).then(function () { return enviarEAtualizar(0); }).then(carregarLocal).then(desenhar);
   if (a === 'reenviar') return SEG_BANCO.ler('registros', b.dataset.id).then(function (r) { if (!r) return; r.estado = 'guardado'; r.ultimoErro = ''; return SEG_BANCO.gravar('registros', r); }).then(function () { return enviarEAtualizar(0); }).then(carregarLocal).then(desenhar);
   if (a === 'fazerPor') { var p = S.contexto.equipe.filter(function (x) { return String(x.matricula) === String(b.dataset.m); })[0]; return ir(b.dataset.t, p); }
-  if (a === 'estadoItem') { f.estados[f._itens[+b.dataset.i]] = v; return desenhar(); }
+  if (a === 'estadoItem') {
+    var item = f._itens[+b.dataset.i]; f.estados[item] = v;
+    // Marcou OK de novo, pergunta de novo. Quem disse "já resolveu" e depois desmarcou o OK perde a resposta.
+    if (f.tipo === 'epi' && f.ontem && (v === 'ok' || f.ontem[item] === 'sim')) delete f.ontem[item];
+    return desenhar();
+  }
+  if (a === 'respOntem') {
+    var it = f._itens[+b.dataset.i], estava = f._antes && f._antes.estados[it];
+    if (!v) { delete f.ontem[it]; f.estados[it] = 'ok'; return desenhar(); }
+    f.ontem[it] = v;
+    if (v === 'nao' && estava) f.estados[it] = estava;   // o item volta para o que era; com problema, pede foto como sempre
+    return desenhar();
+  }
   if (a === 'todosOk') { var bom = f.tipo === 'veicular' ? 'aprovado' : 'ok'; f._itens.forEach(function (it) { if (!f.estados[it]) f.estados[it] = bom; }); return desenhar(); }
   if (a === 'fotoItem') return pedirFoto(function (id) { f.fotos[f._itens[+b.dataset.i]] = id; });
   /* Luvas reprovadas continuam só com a câmera (a foto é do par naquele momento); a lista do DDS aceita a galeria (12/11/2026). */
@@ -1514,7 +1543,8 @@ document.addEventListener('click', function (ev) {
   if (a === 'etapaVoltar') { f.etapa = etapaDe(f) - 1; S.msg = ''; guardarRascunho(); desenhar(); window.scrollTo(0, 0); return; }
   if (a === 'irEtapa') { f.etapa = +v; etapaDe(f); S.msg = ''; guardarRascunho(); desenhar(); window.scrollTo(0, 0); return; }
   if (a === 'salvarEpi') return concluir({ id: f.id, tipo: 'epi', funcao: (S.alvo || {}).funcao || (S.pacote && S.pacote.pessoa.funcao) || '', fotoRosto: f.rosto,
-    itens: f._itens.map(function (it) { return { item: it, estado: f.estados[it], obs: f.obs[it] || '', foto: f.fotos[it] || '' }; }) }, 'Checklist de EPI/EPC salvo.');
+    itens: f._itens.map(function (it) { return { item: it, estado: f.estados[it], obs: f.obs[it] || '', foto: f.fotos[it] || '' }; }),
+    perguntaDeOntem: f._itens.filter(function (it) { return !S.alvo && f.ontem && f.ontem[it] && f._antes && f._antes.estados[it]; }).map(function (it) { return { item: it, corrigido: f.ontem[it] }; }) }, 'Checklist de EPI/EPC salvo.');
   if (a === 'luvaCampo') { luvasDaRodada(f)[+b.dataset.i][b.dataset.c] = v; return desenhar(); }
   if (a === 'luvaTirar') { luvasDaRodada(f).splice(+b.dataset.i, 1); return desenhar(); }
   if (a === 'luvaFoto') return pedirFoto(function (id) { luvasDaRodada(f)[+b.dataset.i].foto = id; });
