@@ -3653,6 +3653,61 @@ TESTES.T111_tocar_na_notificacao_abre_o_modulo_ou_os_avisos = async function () 
   await x.a.ctx.close();
 };
 
+/* Carta 2446 L1: ir e voltar entre Início e Avisos não inscreve o aparelho de novo. */
+TESTES.T117_notificacao_ligada_inscreve_uma_vez = async function () {
+  var x = await entrarComAviso({ antes: aparelhoComPush('granted') }), page = x.a.page;
+  await page.waitForSelector('#cartaoNotificacao');
+  await page.click('[data-acao="ativarNotificacoes"]');
+  await page.waitForSelector('#cartaoNotificacao', { state: 'detached' });
+  for (var i = 0; i < 5; i++) {
+    await page.click('#abas [data-aba="avisos"]'); await page.waitForTimeout(150);
+    await page.click('#abas [data-aba="inicio"]'); await page.waitForTimeout(150);
+  }
+  afirmar(pedidosDe(x.L, 'inscreverNotificacao').length === 1, 'devia inscrever uma vez só; foram ' + pedidosDe(x.L, 'inscreverNotificacao').length);
+  await x.a.ctx.close();
+};
+/* Carta 2446 L2: o caminho do aviso não leva o token para outro servidor ("@outro" trocaria o dono do endereço). */
+TESTES.T118_caminho_do_aviso_nao_sai_do_servidor_do_modulo = async function () {
+  var mods = [{ modulo: 'MEUDP', nome: 'Meu DP', url: 'https://modulo.teste.invalid/meudp/entrar' }], fora = [];
+  var x = await entrarComAviso({ antes: aparelhoComPush('granted') }, { modulos: mods });
+  x.a.ctx.on('request', function (q) { if (q.url().indexOf('outro.teste.invalid') >= 0) fora.push(q.url()); });
+  await x.a.page.evaluate(function () { receberAviso({ modulo: 'MEUDP', caminho: '@outro.teste.invalid/x' }); });
+  await x.a.page.waitForTimeout(1500);
+  afirmar(!fora.length, 'o aviso levou a outro servidor');
+  await x.a.ctx.close();
+};
+/* Carta 2446 L2: quem entra depois não herda a inscrição de quem não chegou a desfazê-la (o dia virou, sem sinal). */
+TESTES.T119_inscricao_de_outra_pessoa_e_desfeita = async function () {
+  var x = await entrarComAviso({ antes: aparelhoComPush('granted') }), page = x.a.page;
+  await page.waitForSelector('#cartaoNotificacao');
+  await page.click('[data-acao="ativarNotificacoes"]');
+  await page.waitForSelector('#cartaoNotificacao', { state: 'detached' });
+  var outro = x.L.criar('Jose Inventado', { senha: 'segredo456', modulos: [] });
+  await page.evaluate(function () { E.atual = null; E.escolhida = null; return gravarAtual().then(function () { irPara('entrar'); }); });
+  await page.click('[data-acao="escolher"][data-chave=""]');
+  await entrarCpf(page, outro, 'segredo456');
+  await page.waitForSelector('#cartaoNotificacao');
+  afirmar((await page.evaluate(function () { return sessionStorage.getItem('sub'); })) === null, 'a inscrição de quem saiu devia ter sido desfeita');
+  await x.a.ctx.close();
+};
+/* Carta 2446 L2: o toque na notificação, no service worker, com o App aberto e fechado. */
+TESTES.T120_toque_na_notificacao_no_service_worker = async function () {
+  var vm = require('vm'), ouve = {}, abertas = [], mensagens = [], janelas = [];
+  var self = { addEventListener: function (n, f) { ouve[n] = f; }, registration: { scope: 'https://app.teste.invalid/app/' },
+    clients: { matchAll: function () { return Promise.resolve(janelas); }, openWindow: function (u) { abertas.push(u); return Promise.resolve(); } } };
+  var mundo = { self: self, importScripts: function () { }, BLOCOS: [], cascaBlocos: function () { return []; }, console: console, caches: {}, fetch: function () { } };
+  vm.runInNewContext(fs.readFileSync(path.join(REPOSITORIO, 'sw.js'), 'utf8'), mundo);
+  async function tocar(dados) {
+    var espera; ouve.notificationclick({ notification: { close: function () { }, data: dados }, waitUntil: function (p) { espera = p; } }); await espera;
+  }
+  await tocar({ modulo: 'MEUDP', caminho: '/meudp/ferias' });
+  afirmar(abertas.length === 1 && abertas[0].indexOf('https://app.teste.invalid/app/index.html#aviso=') === 0, 'fechado, abre o App com o aviso: ' + abertas.join());
+  janelas = [{ url: 'https://app.teste.invalid/app/blocos/x/index.html', postMessage: function () { mensagens.push('bloco'); }, focus: function () { } },
+    { url: 'https://app.teste.invalid/app/', postMessage: function (m) { mensagens.push(m.aviso.caminho); }, focus: function () { return Promise.resolve(); } }];
+  await tocar({ modulo: 'MEUDP', caminho: '/meudp/ferias' });
+  afirmar(abertas.length === 1 && mensagens.join() === '/meudp/ferias', 'aberto, avisa a tela da casca e não a de um bloco: ' + mensagens.join());
+};
+
 var ESPERANDO = { T19_nenhum_texto_no_vermelho_da_marca: 'o texto vermelho da folha do Núcleo em --vermelho-forte' };
 
 (async function () {
