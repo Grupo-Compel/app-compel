@@ -140,6 +140,18 @@ function ctxCom(resposta, chamadas) {
   afirmar(cfg === 'sessao:000002', 'do guardado em config sobra só o do colega: ' + cfg);
   afirmar(Object.keys(z.tabelas.registros).sort().join() === 'b,c' && !z.tabelas.fotos.fa, 'o meu já enviado e a foto saem; o que falta enviar e o do colega ficam');
 
+  // Celular dividido (carta 2447 L1): a lista de A sai quando B abre sem sinal, e tem de descer de novo quando A volta.
+  var d = carregar(), pedidas = [], quem = 's-a';
+  var ctxD = { sessaoDe: function () { return Promise.resolve(quem); }, postar: function (c) {
+    pedidas.push(c.versaoQueTenho);
+    return Promise.resolve(c.versaoQueTenho === 'v1' ? { ok: true, igual: true } : { ok: true, versao: 'v1', problemasDeEpi: { '000001': { d: '2026-12-23', itens: ['Luva'] }, '000002': { d: '2026-12-23', itens: ['Capacete'] } } });
+  } };
+  await d.banco.gravar('config', { chave: 'ultimaMatricula', valor: '000001' }); await d.bloco.enviar(ctxD);
+  quem = ''; await d.banco.gravar('config', { chave: 'ultimaMatricula', valor: '000002' }); await d.bloco.enviar(ctxD);
+  quem = 's-a'; await d.banco.gravar('config', { chave: 'ultimaMatricula', valor: '000001' }); await d.bloco.enviar(ctxD);
+  var volta = d.tabelas.config.pacote.valor.problemasDeEpi;
+  afirmar(pedidas.join('|') === '|' && volta && volta['000001'], 'a lista de A desce de novo: pedidos ' + JSON.stringify(pedidas) + ', lista ' + JSON.stringify(volta));
+
   console.log(falhas ? '\n' + falhas + ' falha(s).' : '\nTodos passaram.');
   process.exit(falhas ? 1 : 0);
 })();
