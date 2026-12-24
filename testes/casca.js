@@ -1231,6 +1231,70 @@ var TESTES = {
     afirmar(JSON.stringify(await p.evaluate(function () { return window.__esquecidos; })) === '["99901"]', 'o bloco recebe a matrícula de quem saiu');
     await a.ctx.close();
   },
+  /* Linha, 24/12/2026: duas pessoas no mesmo celular. A sessão de quem tirou os dados serve só para enviar o que faltava. */
+  T115_tirar_dados_com_lancamento_por_enviar_nao_deixa_heranca: async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page, quem = 'ss-ana', aceita = false, enviados = [];
+    var bruno = x.L.criar('Bruno Teste Exemplo', { senha: 'senha-do-bruno', fuso: 'America/Campo_Grande', matricula: '99902', modulos: [SEG] });
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: quem, valeAte: new Date(Date.now() + 72 * 36e5).toISOString(), perfil: 'COLABORADOR' };
+      if (c.acao === 'registro') { if (!aceita) return { ok: false, erro: 'depois' }; enviados.push(c.sessao); return { ok: true }; }
+      return { ok: true };
+    };
+    function guardado(chave) { return p.evaluate(function (k) { return cascaLer(k).then(function (v) { return JSON.stringify(v || {}); }); }, chave); }
+    function lancar(id, mat) {
+      return p.evaluate(function (v) {
+        return SEG_BANCO.gravar('registros', { id: v[0], estado: 'guardado', guardadoEm: new Date().toISOString(), tipo: 'epi', carimbo: { feitoPor: { matricula: v[1] } }, itens: [] });
+      }, [id, mat]);
+    }
+    async function sairComPendente() {
+      await p.goto(base + '/blocos/seguranca/index.html'); await p.waitForFunction(function () { return typeof S !== 'undefined' && !!S.pacote; }, null, { timeout: 15000 });
+      await lancar('falta-' + Date.now(), '99901');
+      await p.goto(base + '/index.html'); await p.waitForFunction(function () { return !!CASCA_ENVIOS.seguranca; });
+      var frase = '';
+      p.once('dialog', function (d) { frase = d.message(); d.accept(); });
+      await p.click('[data-aba="perfil"]'); await p.click('[data-acao="esquecer"]');
+      await esperarTexto(p, 'Seus dados saíram deste celular');
+      afirmar(/1 lançamento por enviar.*conecte e espere enviar/.test(frase), 'o aviso diz quantos são e o que fazer: ' + frase);
+    }
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await sairComPendente();
+    afirmar((await guardado('sessoes:seguranca')).indexOf('99901') >= 0, 'a sessão fica para enviar');
+    afirmar((await oQueEstaGuardado(p)).indexOf('Ana Teste') < 0, 'o nome de quem saiu não fica na casca');
+
+    // Outra pessoa entra no mesmo celular: nada de quem saiu aparece nem é usado em nome dela.
+    quem = 'ss-bruno';
+    var antesDoBruno = S.pedidos.length;
+    await entrarCpf(p, formatado(bruno), 'senha-do-bruno'); await esperarTexto(p, 'Olá, Bruno');
+    afirmar((await texto(p, '#corpo')).indexOf('Ana') < 0, 'a tela do Bruno não mostra a Ana');
+    await p.goto(base + '/blocos/seguranca/index.html'); await p.waitForFunction(function () { return typeof S !== 'undefined' && !!S.pacote; }, null, { timeout: 15000 });
+    var usadas = S.pedidos.slice(antesDoBruno).filter(function (q) { return q.acao !== 'registro' && q.sessao === 'ss-ana'; });
+    afirmar(!usadas.length, 'com o Bruno na tela, a sessão de quem saiu só serve ao envio: ' + JSON.stringify(usadas.map(function (q) { return q.acao; })));
+    afirmar((await guardado('sessoes:seguranca')).indexOf('99902') >= 0 && (await p.evaluate(function () { return segConfig('pacote').then(function (k) { return !JSON.stringify(k || {}).includes('99901'); }); })), 'o Bruno tem a sessão dele e não herda pacote da Ana');
+
+    // Voltou a aceitar: o que faltava sobe com a sessão de quem fez, e o resto de quem saiu vai embora sem toque.
+    aceita = true;
+    await p.goto(base + '/index.html');
+    await p.waitForFunction(function () { return cascaLer('saida').then(function (s) { return !s || !s['99901']; }); }, null, { timeout: 20000 });
+    afirmar(enviados.join() === 'ss-ana', 'sobe com a sessão de quem fez: ' + enviados.join());
+    afirmar((await guardado('sessoes:seguranca')).indexOf('99901') < 0, 'enviado tudo, a sessão sai sozinha');
+
+    // Prazo: passadas as 24 horas, a sessão sai, o lançamento fica e a tela de entrada avisa.
+    await p.click('[data-aba="perfil"]'); await p.click('[data-acao="sair"]');
+    aceita = false; quem = 'ss-ana';
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await sairComPendente();
+    await p.evaluate(function () { return cascaLer('saida').then(function (s) { s['99901'].ate = Date.now() - 1000; return cascaGravar('saida', s); }); });
+    afirmar((await p.evaluate(function () { return cascaSessaoDoBloco('seguranca', '99901'); })) === '', 'vencido o prazo, a sessão não serve nem antes de sair');
+    aceita = true;
+    await p.reload(); await p.waitForSelector('#avisoSaida');
+    afirmar((await guardado('sessoes:seguranca')).indexOf('99901') < 0, 'a sessão saiu no prazo');
+    afirmar(enviados.length === 1, 'depois do prazo não sobe sozinho');
+    afirmar((await texto(p, '#avisoSaida')).indexOf('Ana') < 0, 'o aviso não diz de quem é');
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    afirmar((await guardado('saida')).indexOf('99901') < 0, 'a própria pessoa entrou: a marca sai');
+    await a.ctx.close();
+  },
   /* Os avisos da pessoa (cartas nº 18 e 19 com o Núcleo, 25/10/2026): só aparecem quando o login os manda, o "lido"
      só onde vier marcavel, e o aviso marcado sai da tela. Sem o campo, nada muda e o "!" não aparece. */
   T40_os_avisos_da_pessoa_e_o_marcar_como_lido: async function () {

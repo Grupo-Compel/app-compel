@@ -144,7 +144,7 @@ function guardarEntrada(chave, r, senha) {
     E.atual = { chave: chave, dia: diaNoFuso(new Date(), fusoDe(p)) };
     // O endereço de cada módulo fica guardado para a fila dos blocos, que envia sem a pessoa na tela e sem sinal na
     // hora de guardar. Ele chegou com a senha conferida, e é conferido de novo pelo resumo antes de cada envio.
-    return Promise.all([gravarPessoas(), gravarAtual(), cascaGuardarEnderecos(p.modulos)]).then(lerBlocosUsaveis);
+    return Promise.all([gravarPessoas(), gravarAtual(), cascaGuardarEnderecos(p.modulos), cascaMudarSaida(p.matricula, null)]).then(lerBlocosUsaveis);
   });
 }
 
@@ -404,18 +404,22 @@ function esquecerNesteCelular() {
   return Promise.all(blocosQueEnviam().map(function (b) { return cascaPendentes(b.id); })).then(function (v) {
     var n = v.reduce(function (t, x) { return t + (+x || 0); }, 0);
     if (!E.atual || E.atual.chave !== quem) return null;
-    if (n && !window.confirm('Há ' + (n === 1 ? '1 lançamento' : n + ' lançamentos') + ' por enviar neste celular. O que falta enviar não é apagado: continua guardado neste celular. Tirar os seus dados mesmo assim?')) return null;
-    return tirarOsDados();
+    if (n && !window.confirm('Há ' + (n === 1 ? '1 lançamento' : n + ' lançamentos') + ' por enviar neste celular: conecte e espere enviar. Se tirar agora, o que falta não é apagado: sobe sozinho quando houver sinal, por até 24 horas, e aí o resto dos seus dados sai. Tirar os seus dados mesmo assim?')) return null;
+    return tirarOsDados(n);
   });
 }
-function tirarOsDados() {
+function tirarOsDados(faltam) {
   desligarNotificacao(true);
-  var p = E.pessoas[E.atual.chave];
+  var p = E.pessoas[E.atual.chave], mat = p && p.matricula;
   delete E.pessoas[E.atual.chave]; E.atual = null; E.escolhida = null;
-  // Sai também a sessão da pessoa em cada bloco. O que ela fez e ainda não subiu continua no banco do bloco: ficaria
-  // esperando que ela entre de novo, e não é da casca apagar (FRONTEIRA §5.5, cuidado 2).
+  // O que falta enviar continua no banco do bloco (FRONTEIRA §5.5, cuidado 2); a sessão que o envia fica presa à saída.
   // O registro dos descartes também é da pessoa e sai com os dados dela (Revisão → App nº 6).
-  return Promise.all([gravarPessoas(), gravarAtual(), cascaEsquecerSessoes(p && p.matricula), cascaEsquecerNosBlocos(p && p.matricula), cascaGravar('descartes', [])]).then(function () { irPara('entrar', 'Seus dados saíram deste celular.'); });
+  var sessoes = faltam ? cascaMudarSaida(mat, { ate: Date.now() + CASCA_PRAZO_DA_SAIDA }) : Promise.all([cascaEsquecerSessoes(mat), cascaMudarSaida(mat, null)]);
+  return Promise.all([gravarPessoas(), gravarAtual(), sessoes, cascaEsquecerNosBlocos(mat), cascaEsquecerResumos(mat), cascaGravar('descartes', [])]).then(function () {
+    irPara('entrar', 'Seus dados saíram deste celular.' + (faltam ? ' O que falta enviar sobe quando houver sinal.' : ''));
+    if (faltam) blocosQueEnviam().forEach(function (b) { cascaPedirSegundoPlano(b.envia.etiqueta); });
+    if (faltam) lerEnvio().then(function () { return enviarOQueEspera('dados tirados'); });
+  });
 }
 
 /* ---------- Início: os módulos ---------- */
@@ -725,7 +729,7 @@ function lerEnvio() {
       var antes = E.envio[b.id] || {};
       E.envio[b.id] = { pendentes: v[0], estado: v[1] || null, acordadas: v[2] || [], enviando: antes.enviando, quebrado: antes.quebrado && v[0] === null };
     });
-  })).then(lerFilaDaOperacao).then(function () { return cascaLer('instalacao'); }).then(function (i) { E.instalacao = i || null; desenharSeLogado(); });
+  })).then(lerSaidas).then(lerFilaDaOperacao).then(function () { return cascaLer('instalacao'); }).then(function (i) { E.instalacao = i || null; desenharSeLogado(); });
 }
 function totalPendente() { return Object.keys(E.envio).reduce(function (t, k) { return t + (+E.envio[k].pendentes || 0); }, 0); }
 function enviarBloco(id, motivo) {
@@ -740,12 +744,24 @@ function enviarBloco(id, motivo) {
 /* Com sinal e com alguém entrado hoje, o app tenta mandar o que espera ao abrir e quando o sinal volta (o "envia
    quando o sinal volta" do app do campo). Com o endereço mudado não insiste: tentar de novo não conserta. */
 function enviarOQueEspera(motivo) {
-  if (!comSinal() || !entradaValeHoje()) return Promise.resolve();
-  return Promise.all(blocosQueEnviam().map(function (b) {
-    var x = E.envio[b.id] || {};
-    if (!x.pendentes || (x.estado && x.estado.enderecoMudou)) return null;
-    return enviarBloco(b.id, motivo);
-  }));
+  if (!comSinal()) return Promise.resolve();
+  return cascaConcluirSaidas().then(function (saidas) {
+    // Sem ninguém entrado, só envia se houver quem tirou os dados e deixou lançamento (cada um sobe com a sessão de quem fez).
+    if (!entradaValeHoje() && !Object.keys(saidas).length) return null;
+    return Promise.all(blocosQueEnviam().map(function (b) {
+      var x = E.envio[b.id] || {};
+      if (!x.pendentes || (x.estado && x.estado.enderecoMudou)) return null;
+      return enviarBloco(b.id, motivo);
+    }));
+  });
+}
+/* Quem tirou os dados e passou do prazo: a tela de entrada avisa que ficou lançamento, sem dizer de quem. */
+function saidaVencida() { return Object.keys(E.saida || {}).some(function (m) { return E.saida[m].vencida; }); }
+function lerSaidas() {
+  return cascaConcluirSaidas().then(function (s) {
+    var antes = saidaVencida(); E.saida = s;
+    if (saidaVencida() !== antes && E.tela === 'entrar') desenhar();
+  });
 }
 /* A grade de endereços de hoje, sem pedir senha (1/12/2026): ao abrir o app e ao voltar a ele, com a entrada de hoje e sinal,
    pergunta ao login (casca.js, cascaGradeDoLogin: no máximo a cada 10 minutos, só endereços aceitos, nada muda se a resposta
@@ -1049,6 +1065,7 @@ function telaEntrar() {
   var ja = Object.keys(E.pessoas).map(function (k) { return { chave: k, p: E.pessoas[k] }; })
     .sort(function (a, b) { return String(a.p.nome).localeCompare(String(b.p.nome)); });
   var comNome = E.escolhida && E.pessoas[E.escolhida], h = '';
+  if (saidaVencida()) h += '<div class="aviso erro" id="avisoSaida">Há lançamento por enviar neste celular que o App não consegue mais enviar sozinho. Se for seu, entre com sinal para enviar.</div>';
   if (ja.length) {
     h += '<p class="etiqueta app-rotulo">Já entraram neste celular</p><div class="app-pessoas">' + ja.map(function (x) {
       var trava = x.p.travadoAte && Date.parse(x.p.travadoAte) > Date.now();
