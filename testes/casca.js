@@ -1211,6 +1211,26 @@ var TESTES = {
     await esperarTexto(a.page, 'precisa de sinal');
     await a.ctx.close();
   },
+  /* 24/12/2026: tirar os dados avisa do que falta enviar e pede a cada bloco que apague o que é da pessoa. */
+  T113_tirar_dados_avisa_o_que_falta_e_limpa_nos_blocos: async function () {
+    var x = loginComAna(), a = await abrir(x.L), p = a.page, frases = [], aceitar = false;
+    await entrarCpf(p, x.cpf, 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
+    await p.waitForFunction(function () { return !!CASCA_ENVIOS.exemplo; });
+    await p.evaluate(function () {
+      window.__esquecidos = [];
+      CASCA_ENVIOS.exemplo.pendentes = function () { return Promise.resolve(2); };
+      CASCA_ENVIOS.exemplo.esquecer = function (m) { window.__esquecidos.push(m); return Promise.resolve(); };
+    });
+    p.on('dialog', function (d) { frases.push(d.message()); if (aceitar) d.accept(); else d.dismiss(); });
+    await p.click('[data-aba="perfil"]'); await p.click('[data-acao="esquecer"]');
+    await p.waitForTimeout(500);
+    afirmar(/Há 2 lançamentos por enviar/.test(frases[0] || ''), 'devia avisar o que falta enviar: ' + JSON.stringify(frases));
+    afirmar((await p.evaluate(function () { return window.__esquecidos.length; })) === 0 && (await oQueEstaGuardado(p)).indexOf('Ana') >= 0, 'quem desiste não perde nada');
+    aceitar = true; await p.click('[data-acao="esquecer"]');
+    await esperarTexto(p, 'Seus dados saíram deste celular');
+    afirmar(JSON.stringify(await p.evaluate(function () { return window.__esquecidos; })) === '["99901"]', 'o bloco recebe a matrícula de quem saiu');
+    await a.ctx.close();
+  },
   /* Os avisos da pessoa (cartas nº 18 e 19 com o Núcleo, 25/10/2026): só aparecem quando o login os manda, o "lido"
      só onde vier marcavel, e o aviso marcado sai da tela. Sem o campo, nada muda e o "!" não aparece. */
   T40_os_avisos_da_pessoa_e_o_marcar_como_lido: async function () {
@@ -1900,8 +1920,11 @@ var TESTES = {
     var reg = await p.evaluate(function () { return cascaLer('descartes'); });
     afirmar(reg && reg.length === 1, 'um descarte, um registro (' + JSON.stringify(reg) + ')');
     // 5. "Tirar meus dados deste celular" leva o registro junto.
+    // Há o que enviar: a casca avisa antes (24/12/2026), e aqui a pessoa confirma.
+    var aviso = ''; p.once('dialog', function (d) { aviso = d.message(); d.accept(); });
     await p.evaluate(function () { return esquecerNesteCelular(); });
     await p.waitForTimeout(300);
+    afirmar(/por enviar/.test(aviso), 'com lançamento parado, devia avisar antes de tirar os dados: ' + aviso);
     afirmar(((await p.evaluate(function () { return cascaLer('descartes'); })) || []).length === 0, 'tirar os dados do celular devia limpar o registro dos descartes');
     await a.ctx.close();
   },

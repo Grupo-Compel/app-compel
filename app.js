@@ -399,13 +399,23 @@ function sair() { desligarNotificacao(false); E.atual = null; E.escolhida = null
    30 dias sem contato, ou é cortada pelo administrador). */
 function esquecerNesteCelular() {
   if (!E.atual) return;
+  var quem = E.atual.chave;
+  // O que falta enviar não se perde calado: a pessoa é avisada antes e pode desistir para enviar primeiro.
+  return Promise.all(blocosQueEnviam().map(function (b) { return cascaPendentes(b.id); })).then(function (v) {
+    var n = v.reduce(function (t, x) { return t + (+x || 0); }, 0);
+    if (!E.atual || E.atual.chave !== quem) return null;
+    if (n && !window.confirm('Há ' + (n === 1 ? '1 lançamento' : n + ' lançamentos') + ' por enviar neste celular. O que falta enviar não é apagado: continua guardado neste celular. Tirar os seus dados mesmo assim?')) return null;
+    return tirarOsDados();
+  });
+}
+function tirarOsDados() {
   desligarNotificacao(true);
   var p = E.pessoas[E.atual.chave];
   delete E.pessoas[E.atual.chave]; E.atual = null; E.escolhida = null;
   // Sai também a sessão da pessoa em cada bloco. O que ela fez e ainda não subiu continua no banco do bloco: ficaria
   // esperando que ela entre de novo, e não é da casca apagar (FRONTEIRA §5.5, cuidado 2).
   // O registro dos descartes também é da pessoa e sai com os dados dela (Revisão → App nº 6).
-  return Promise.all([gravarPessoas(), gravarAtual(), cascaEsquecerSessoes(p && p.matricula), cascaGravar('descartes', [])]).then(function () { irPara('entrar', 'Seus dados saíram deste celular.'); });
+  return Promise.all([gravarPessoas(), gravarAtual(), cascaEsquecerSessoes(p && p.matricula), cascaEsquecerNosBlocos(p && p.matricula), cascaGravar('descartes', [])]).then(function () { irPara('entrar', 'Seus dados saíram deste celular.'); });
 }
 
 /* ---------- Início: os módulos ---------- */

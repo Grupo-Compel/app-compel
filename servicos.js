@@ -291,6 +291,16 @@ function cascaPendentes(id) {
   return Promise.resolve(f.pendentes()).then(function (n) { return +n || 0; }, function () { return null; });
 }
 
+/* O que cada bloco guarda da pessoa sai quando ela tira os dados (24/12/2026). O bloco diz o que é dela na função
+   `esquecer(matricula)`, opcional, ao lado de `enviar`; o que falta enviar ele não apaga (§5.5, cuidado 2). */
+function cascaEsquecerNosBlocos(matricula) {
+  return Promise.all(Object.keys(CASCA_ENVIOS).map(function (id) {
+    var f = CASCA_ENVIOS[id];
+    if (!f || typeof f.esquecer !== 'function') return null;
+    return Promise.resolve(f.esquecer(matricula)).catch(function () { });
+  }));
+}
+
 /* As 10 últimas vezes que o Android acordou o app, por bloco: sem isso não se sabe se ele nunca acordou ou se acordou
    e o envio falhou (07/10/2026). */
 function cascaAnotarAcordada(id, resultado) {

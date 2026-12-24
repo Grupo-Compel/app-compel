@@ -27,13 +27,17 @@ function gravarNotif() { return gravarKv('notificacao', NOTIF.guardado).catch(fu
 function prepararNotificacao() {
   var p = pessoaAtual(), chave = E.atual && E.atual.chave;
   if (!p || !p.sessao || !comSinal() || !enderecoDoLogin()) return Promise.resolve();
+  /* Só redesenha se o convite mudou. Redesenhar à toa, depois da meia-noite, leva a pessoa à tela de entrada no meio
+     do que ela estava fazendo (achado pelo T08 em 24/12/2026). */
+  function retrato() { return htmlDaNotificacao(false) + '|' + htmlDaNotificacao(true); }
+  var antes = retrato();
   return lerKv('notificacao').then(function (g) {
     NOTIF.guardado = { adiado: (g && g.adiado) || {}, ativou: (g && g.ativou) || {} };
     if (NOTIF.de === chave) return null;
     return postarAoLogin({ acao: 'chaveDaNotificacao', sessao: p.sessao }).then(function (r) {
       NOTIF.de = chave; NOTIF.ligado = !!(r && r.ok === true && r.chavePublica); NOTIF.chave = NOTIF.ligado ? r.chavePublica : '';
     });
-  }).then(function () { return verEstadoDaNotificacao(chave); }).then(desenharSeLogado, function () { /* sem resposta: pergunta de novo na próxima */ });
+  }).then(function () { return verEstadoDaNotificacao(chave); }).then(function () { if (retrato() !== antes) desenharSeLogado(); }, function () { /* sem resposta: pergunta de novo na próxima */ });
 }
 function verEstadoDaNotificacao(chave) {
   if (!NOTIF.ligado) { NOTIF.estado = ''; return Promise.resolve(); }
