@@ -128,6 +128,18 @@ function ctxCom(resposta, chamadas) {
   await sem.bloco.enviar({ sessaoDe: function () { return Promise.resolve(''); }, postar: function () { return Promise.resolve({ ok: true }); } });
   afirmar(!sem.tabelas.config.pacote.valor.problemasDeEpi, 'sem sessão (a pessoa saiu do aparelho), o que ela marcou sai');
 
+  // "Tirar meus dados": nada da pessoa fica, menos o que ainda não subiu; o colega não é tocado.
+  var z = carregar(), meu = { matricula: '000001' }, outro = { matricula: '000002' };
+  function poe(t, o) { return z.banco.gravar(t, o); }
+  await poe('config', { chave: 'ultimaMatricula', valor: '000001' }); await poe('config', { chave: 'pacote', valor: pac }); await poe('config', { chave: 'sessao:000001', valor: { valeAte: 1 } });
+  await poe('config', { chave: 'sessao:000002', valor: { valeAte: 1 } }); await poe('config', { chave: 'rascunho', valor: { form: {} } });
+  await poe('registros', { id: 'a', estado: 'enviado', carimbo: { feitoPor: meu } }); await poe('registros', { id: 'b', estado: 'guardado', carimbo: { feitoPor: meu } });
+  await poe('registros', { id: 'c', estado: 'enviado', carimbo: { feitoPor: outro } }); await poe('fotos', { id: 'fa', idRegistro: 'a' });
+  await z.bloco.esquecer('000001');
+  var cfg = Object.keys(z.tabelas.config).sort().join();
+  afirmar(cfg === 'sessao:000002', 'do guardado em config sobra só o do colega: ' + cfg);
+  afirmar(Object.keys(z.tabelas.registros).sort().join() === 'b,c' && !z.tabelas.fotos.fa, 'o meu já enviado e a foto saem; o que falta enviar e o do colega ficam');
+
   console.log(falhas ? '\n' + falhas + ' falha(s).' : '\nTodos passaram.');
   process.exit(falhas ? 1 : 0);
 })();

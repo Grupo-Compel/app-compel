@@ -164,7 +164,24 @@ function segLimparVelhos() {
   });
 }
 
+/* "Tirar meus dados deste celular" (Linha, 24/12/2026): o que o bloco guarda da pessoa sai na hora. O lançamento que
+   ainda não foi aceito pelo servidor fica (§5.5, cuidado 2): a casca avisa antes, e ele não se perde calado. */
+function segEsquecer(mat) {
+  if (!segMat(mat)) return Promise.resolve();
+  function meu(r) { var c = r.carimbo || {}; return segMat((c.emNomeDe || c.feitoPor || {}).matricula) === segMat(mat); }
+  return Promise.all([SEG_BANCO.listar('registros'), SEG_BANCO.listar('fotos'), segConfig('ultimaMatricula'), segConfig('pacote')]).then(function (v) {
+    var sai = {}, tira = [];
+    (v[0] || []).forEach(function (r) { if (r.estado === 'enviado' && meu(r)) { sai[r.id] = true; tira.push(SEG_BANCO.apagar('registros', r.id)); } });
+    (v[1] || []).forEach(function (f) { if (sai[f.idRegistro]) tira.push(SEG_BANCO.apagar('fotos', f.id)); });
+    ['sessao:', 'baseDia:', 'renovouEm:'].forEach(function (k) { tira.push(SEG_BANCO.apagar('config', k + mat)); });
+    if (segMat(v[2]) === segMat(mat)) ['pacote', 'pacoteEm', 'ultimaMatricula', 'rascunho'].forEach(function (k) { tira.push(SEG_BANCO.apagar('config', k)); });
+    else if (v[3] && v[3].problemasDeEpi) tira.push(segGravarConfig('pacote', segSoOMeuProblema(v[3], v[2])));
+    return Promise.all(tira);
+  });
+}
+
 cascaBlocoEnvia('seguranca', {
+  esquecer: segEsquecer,
   pendentes: function () { return segEsperando().then(function (l) { return l.length; }); },
   enviar: function (ctx) {
     var resumo = { enviados: 0, pendentes: 0, erro: '', semRede: false, servidorFora: false }, semSessao = {};
