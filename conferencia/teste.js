@@ -171,6 +171,32 @@ casos.forEach(function (c) {
   console.log((ok ? 'ok    ' : 'FALHOU') + '  áreas: ' + p[0] + (ok ? '' : ' — esperava ' + p[2] + ' achado(s), veio ' + n));
 });
 
+// A regra 6, da versão da casca: num repositório de verdade, pelo mesmo comando do workflow (--desde).
+(function () {
+  var cp = require('child_process');
+  var sw = function (v) { return "var VERSAO_CASCA = 'app-compel-casca-" + v + "';\nvar ARQUIVOS = ['./', './app.js', './notas.json'];\n"; };
+  var tela = function (v) { return "var VERSAO_APP = '" + v + " (24/12/2026)';\n"; };
+  [
+    ['mudou o app.js sem subir a versão', { 'app.js': '2' }, 1],
+    ['mudou o sw.js sem subir a versão', { 'sw.js': sw('1.0.0') + '// outro\n' }, 1],
+    ['mudou o app.js e subiu a versão', { 'app.js': '2', 'sw.js': sw('1.0.1'), 'servicos.js': tela('1.0.1') }, 0],
+    ['só a nota de atualização', { 'notas.json': '{"a":1}' }, 0],
+    ['só arquivo que o celular não guarda', { 'README.md': 'x' }, 0],
+    ['subiu a casca e não a versão da tela', { 'app.js': '2', 'sw.js': sw('1.0.1') }, 1]
+  ].forEach(function (p) {
+    var raiz = pasta({ 'sw.js': sw('1.0.0'), 'servicos.js': tela('1.0.0'), 'app.js': '1', 'notas.json': '{}' });
+    var git = function () { cp.execFileSync('git', ['-C', raiz, '-c', 'user.name=teste', '-c', 'user.email=teste@exemplo.invalid', '-c', 'commit.gpgsign=false'].concat([].slice.call(arguments)), { stdio: 'ignore' }); };
+    git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'base');
+    Object.keys(p[1]).forEach(function (rel) { fs.writeFileSync(path.join(raiz, rel), p[1][rel]); });
+    git('add', '-A'); git('commit', '-qm', 'envio');
+    var r = cp.spawnSync(process.execPath, [path.join(__dirname, 'conferir.js'), '--raiz', raiz, '--desde', 'HEAD~1'], { encoding: 'utf8' });
+    var n = (r.stdout.match(/\[regra 6\]/g) || []).length, ok = n === p[2] && r.status === (p[2] ? 1 : 0);
+    if (!ok) falhas++;
+    console.log((ok ? 'ok    ' : 'FALHOU') + '  versão: ' + p[0] + (ok ? '' : ' — esperava ' + p[2] + ', veio ' + n + '\n' + r.stdout));
+    fs.rmSync(raiz, { recursive: true, force: true });
+  });
+})();
+
 // O índice que a publicação monta: lê a mesma declaração, e não sai com bloco errado.
 (function () {
   var I = require('./indice.js');

@@ -16,14 +16,16 @@
  *   4. bloco sem a declaração (`blocos/<bloco>/bloco.json`, FRONTEIRA §5.1), ou com ela incompleta: o servidor escrito
  *      como endereço, a tela do celular sem os arquivos que guarda, o cache que se confunde com outro, o bloco que envia
  *      sem o resumo do endereço do servidor (ver lerBlocos);
- *   5. um envio que mexe em mais de uma área (a raiz, que é da casca, ou um bloco). Cada frente edita só a pasta dela.
+ *   5. um envio que mexe em mais de uma área (a raiz, que é da casca, ou um bloco). Cada frente edita só a pasta dela;
+ *   6. um envio que muda arquivo da casca (os que o sw.js guarda, e o próprio sw.js) sem mudar a VERSAO_CASCA: o celular
+ *      que já guardou aquela versão continuaria com o arquivo velho. E a VERSAO_APP (servicos.js) tem o mesmo número.
  *
  * O que ainda não confere, e entra quando houver tela: tela sem ajuda, e tela que passa da largura do celular (360 e
  * 412 px, no Chromium).
  *
  * Uso:
  *   node conferencia/conferir.js                  confere a árvore inteira (regras 1 a 4)
- *   node conferencia/conferir.js --desde <ref>    também a regra 5, com os arquivos mudados desde <ref>
+ *   node conferencia/conferir.js --desde <ref>    também as regras 5 e 6, com os arquivos mudados desde <ref>
  *   node conferencia/conferir.js --raiz <pasta>   confere outra pasta (é o que o teste usa)
  */
 'use strict';
@@ -108,6 +110,11 @@ function conferirArvore(raiz) {
       if (cpfValido(m[1] + m[2] + m[3] + m[4])) anotar(rel, 3, 'linha ' + linhaDe(texto, m.index) + ': um CPF (os dígitos verificadores conferem). Nada de CPF no repositório');
     }
   });
+
+  // Regra 6, a parte da árvore: o número que a tela mostra é o do cache que o celular guarda.
+  var ler = function (rel) { try { return fs.readFileSync(path.join(raiz, rel), 'utf8'); } catch (e) { return ''; } };
+  var daCasca = versaoDaCasca(ler('sw.js')), daTela = (/var VERSAO_APP = '([0-9.]+)/.exec(ler('servicos.js')) || [])[1];
+  if (daCasca && daTela && daCasca !== daTela) anotar('sw.js', 6, 'a VERSAO_CASCA é ' + daCasca + ' e a VERSAO_APP (servicos.js) é ' + daTela + ': as duas sobem juntas');
 
   // Regra 4: cada pasta de bloco declara quem é (lerBlocos, abaixo, que a montagem do índice também usa).
   lerBlocos(raiz).achados.forEach(function (a) { achados.push(a); });
@@ -298,6 +305,27 @@ function conferirAreas(mudados) {
     '). Cada frente edita só a pasta dela, e o que atravessa vai por carta' }];
 }
 
+function versaoDaCasca(sw) { return (/var VERSAO_CASCA = 'app-compel-casca-([^']+)'/.exec(sw || '') || [])[1] || ''; }
+
+/* Os arquivos da casca são os da lista ARQUIVOS do próprio sw.js: lista escrita aqui ficaria para trás. A nota de
+   atualização (notas.json) fica de fora: a publicação de um bloco acrescenta a nota dela sem subir a casca (regra 5). */
+function conferirVersao(mudados, swAntes, swAgora) {
+  var antes = versaoDaCasca(swAntes), agora = versaoDaCasca(swAgora);
+  if (!antes || antes !== agora) return [];
+  var lista = (/var ARQUIVOS = \[([\s\S]*?)\];/.exec(swAgora) || [])[1] || '';
+  var daCasca = (lista.match(/'\.\/[^']+'/g) || []).map(function (a) { return a.slice(3, -1); }).concat('sw.js');
+  var tocados = mudados.filter(function (rel) { return rel !== 'notas.json' && daCasca.indexOf(rel) >= 0; });
+  if (!tocados.length) return [];
+  return [{ arquivo: 'sw.js', regra: 6, msg: 'mudou arquivo da casca (' + tocados.join(', ') + ') e a VERSAO_CASCA continua ' + agora +
+    ': o celular que já guardou essa versão não busca o novo. Suba a versão no sw.js, no servicos.js e no notas.json' }];
+}
+
+function conferirEnvio(raiz, ref) {
+  var mudados = arquivosMudadosDesde(raiz, ref);
+  var git = function (onde) { try { return childProcess.execFileSync('git', ['-C', raiz, 'show', onde + ':sw.js'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { return ''; } };
+  return conferirAreas(mudados).concat(conferirVersao(mudados, git(ref), git('HEAD')));
+}
+
 function arquivosMudadosDesde(raiz, ref) {
   var out = childProcess.execFileSync('git', ['-C', raiz, 'diff', '--name-only', ref, 'HEAD'], { encoding: 'utf8' });
   return out.split('\n').filter(Boolean);
@@ -310,7 +338,7 @@ function principal(argv) {
     else if (argv[i] === '--desde') desde = argv[++i];
   }
   var achados = conferirArvore(raiz);
-  if (desde) achados = achados.concat(conferirAreas(arquivosMudadosDesde(raiz, desde)));
+  if (desde) achados = achados.concat(conferirEnvio(raiz, desde));
   if (!achados.length) {
     console.log('Conferência do repositório: nada a recusar (' + listarArquivos(raiz).length + ' arquivos).');
     return 0;
@@ -320,5 +348,5 @@ function principal(argv) {
   return 1;
 }
 
-module.exports = { lerBlocos: lerBlocos, conferirArvore: conferirArvore, conferirAreas: conferirAreas, cpfValido: cpfValido, areaDe: areaDe };
+module.exports = { lerBlocos: lerBlocos, conferirArvore: conferirArvore, conferirAreas: conferirAreas, conferirVersao: conferirVersao, cpfValido: cpfValido, areaDe: areaDe };
 if (require.main === module) process.exitCode = principal(process.argv.slice(2));
