@@ -14,7 +14,7 @@
  */
 'use strict';
 
-var VERSAO_APP = '1.33.2 (24/12/2026)';
+var VERSAO_APP = '1.34.0 (24/12/2026)';
 var CASCA_BANCO = 'app-compel-casca';    // o banco da casca; o de cada bloco é do bloco, e a casca nunca o apaga
 var FUSO_PADRAO = 'America/Sao_Paulo';   // pessoa sem base cai aqui (carta nº 9 do Núcleo): é o fuso que termina o dia primeiro
 var CASCA_ESPERA_DO_ENVIO_MS = 90000;    // o mesmo do campo/: o Apps Script frio com foto passa de 30 s em rede fraca
@@ -289,6 +289,16 @@ function cascaPendentes(id) {
   var f = CASCA_ENVIOS[id];
   if (!f || typeof f.pendentes !== 'function') return Promise.resolve(null);
   return Promise.resolve(f.pendentes()).then(function (n) { return +n || 0; }, function () { return null; });
+}
+
+/* O que cada bloco guarda da pessoa sai quando ela tira os dados (24/12/2026). O bloco diz o que é dela na função
+   `esquecer(matricula)`, opcional, ao lado de `enviar`; o que falta enviar ele não apaga (§5.5, cuidado 2). */
+function cascaEsquecerNosBlocos(matricula) {
+  return Promise.all(Object.keys(CASCA_ENVIOS).map(function (id) {
+    var f = CASCA_ENVIOS[id];
+    if (!f || typeof f.esquecer !== 'function') return null;
+    return Promise.resolve(f.esquecer(matricula)).catch(function () { });
+  }));
 }
 
 /* As 10 últimas vezes que o Android acordou o app, por bloco: sem isso não se sabe se ele nunca acordou ou se acordou
