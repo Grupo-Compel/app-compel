@@ -1309,6 +1309,30 @@ var TESTES = {
     afirmar((await oQueEstaGuardado(p)).indexOf('Ana') >= 0, 'quem desiste não perde nada');
     await a.ctx.close();
   },
+  /* Carta 2455 L1: as três proteções da saída. Com um bloco que não sabe contar, a sessão de envio fica (na hora de tirar
+     os dados e depois); e os atalhos e números de quem saiu vão embora, sem tocar nos do colega. */
+  T123_saida_sem_saber_contar_guarda_a_sessao_e_limpa_o_inicio: async function () {
+    var x = loginComAna(), a = await abrir(x.L), p = a.page;
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
+    await p.waitForFunction(function () { return !!CASCA_ENVIOS.exemplo; });
+    function guardado(k) { return p.evaluate(function (c) { return cascaLer(c).then(function (v) { return JSON.stringify(v || {}); }); }, k); }
+    await p.evaluate(function () {
+      delete CASCA_ENVIOS.exemplo.pendentes;
+      var dos2 = { exemplo: { '99901': { n: 1 }, '99902': { n: 2 } } };
+      return Promise.all([cascaGravar('sessoes:exemplo', { '99901': { sessao: 'ss-ana', validaAte: Date.now() + 36e5 } }), cascaGravar('atalhos', dos2), cascaGravar('resumos', dos2)]);
+    });
+    p.once('dialog', function (d) { d.accept(); });
+    await p.click('[data-aba="perfil"]'); await p.click('[data-acao="esquecer"]');
+    await esperarTexto(p, 'Seus dados saíram deste celular');
+    afirmar((await guardado('saida')).indexOf('99901') >= 0 && (await guardado('sessoes:exemplo')).indexOf('99901') >= 0, 'sem saber contar, a sessão de envio fica');
+    await p.evaluate(function () { return cascaConcluirSaidas(); });
+    afirmar((await guardado('sessoes:exemplo')).indexOf('99901') >= 0, '"não sei" não é "enviou tudo"');
+    for (var chave of ['atalhos', 'resumos']) {
+      var t = await guardado(chave);
+      afirmar(t.indexOf('99901') < 0 && t.indexOf('99902') >= 0, chave + ': sai só o de quem tirou os dados: ' + t);
+    }
+    await a.ctx.close();
+  },
   /* Os avisos da pessoa (cartas nº 18 e 19 com o Núcleo, 25/10/2026): só aparecem quando o login os manda, o "lido"
      só onde vier marcavel, e o aviso marcado sai da tela. Sem o campo, nada muda e o "!" não aparece. */
   T40_os_avisos_da_pessoa_e_o_marcar_como_lido: async function () {
