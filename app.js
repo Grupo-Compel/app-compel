@@ -297,9 +297,16 @@ function entrarComoEscolhida() {
 
 /* A segunda confirmação do primeiro acesso (decisão 273): o login pede o código mandado ao e-mail da ficha ou a data de
    nascimento. O campo aparece na mesma tela, com o que já foi digitado. O primeiro pedido é aviso; a recusa é erro. */
-function pedirProva(r, soPedido) {
+function pedirProva(r, soPedido, cpfPedido) {
+  // O login demorou e a pessoa já trocou o CPF (carta 2358, L1): a resposta era de outra, não se mostra.
+  if (soDigitos(($('cpf') || {}).value) !== cpfPedido) {
+    var senha = ($('senha') || {}).value || '', senha2 = ($('senha2') || {}).value || '';
+    E.ocupado = false; desenhar();
+    if ($('senha')) $('senha').value = senha; if ($('senha2')) $('senha2').value = senha2;
+    return;
+  }
   var novo = !E.prova || E.prova.tipo !== r.pedirProva;
-  E.prova = { tipo: r.pedirProva, cpf: soDigitos(($('cpf') || {}).value) };
+  E.prova = { tipo: r.pedirProva, cpf: cpfPedido };
   if (soPedido) { E.ok = r.erro || ''; E.erro = ''; E.ocupado = false; desenhar(); } else mostrarErro(r.erro || 'Não foi possível confirmar seus dados.');
   var c = $(r.pedirProva === 'CODIGO' ? 'codigoEmail' : 'nascimento'); if (c && (novo || soPedido)) c.focus();
 }
@@ -343,7 +350,7 @@ function criarSenha(semCodigo) {
     else if (nascimento) corpo.nascimento = nascimento;
     return postarAoLogin(corpo)
       .then(function (r) {
-        if (r && r.ok !== true && (r.pedirProva === 'CODIGO' || r.pedirProva === 'NASCIMENTO')) return pedirProva(r, !tinhaCampo || naoRecebi);
+        if (r && r.ok !== true && (r.pedirProva === 'CODIGO' || r.pedirProva === 'NASCIMENTO')) return pedirProva(r, !tinhaCampo || naoRecebi, cpf);
         return tratarResposta(r, chave, s1, { cpf: cpf }, corpo);
       },
             function (e) { mostrarErro(e && e.semEndereco ? 'O app ainda não está ligado ao login.' : 'Não consegui falar com o login. Tente com sinal melhor.'); });

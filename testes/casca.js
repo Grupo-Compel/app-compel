@@ -284,7 +284,7 @@ async function abrir(L, op) {
       if (L.cortarRelato && corpo.acao === 'enviarRelato') return r.abort('failed');
       // A grade que chega como página (a tela de login do Google, um 404 em HTML): não é JSON.
       if (L.paginaNoLugarDaGrade && corpo.acao === 'modulos') return r.fulfill({ status: 200, contentType: 'text/html', body: '<html>Fazer login</html>' });
-      r.fulfill({ contentType: 'application/json', body: JSON.stringify(resposta) });
+      setTimeout(function () { r.fulfill({ contentType: 'application/json', body: JSON.stringify(resposta) }).catch(function () { }); }, L.demora || 0);
     });
     await ctx.route('https://modulo.teste.invalid/**', function (r) { r.fulfill({ contentType: 'text/html', body: '<p>módulo</p>' }); });
   }
@@ -2411,6 +2411,13 @@ var TESTES = {
       await p.fill('#cpf', '111');
       afirmar(!(await p.$(caso[1])) && !(await p.$('#erro')) && !(await p.$('#ok')), 'outro CPF: sem campo nem aviso da pessoa anterior');
       afirmar((await p.$eval('#senha2', function (c) { return c.value; })) === 'senha-nova-1', 'a senha digitada fica ao trocar o CPF');
+      // O login demora e a pessoa troca o CPF no meio: a resposta da anterior não aparece (carta 2358, L1).
+      x.L.demora = 800;
+      await p.fill('#cpf', x.cpf); await p.click('[data-acao="criarSenha"]'); await p.fill('#cpf', '111');
+      await p.waitForTimeout(1500);
+      afirmar(!(await p.$(caso[1])) && !(await p.$('#erro')) && !(await p.$('#ok')), 'resposta atrasada de outro CPF é ignorada');
+      afirmar((await p.$eval('#senha2', function (c) { return c.value; })) === 'senha-nova-1', 'a senha digitada fica depois da resposta ignorada');
+      x.L.demora = 0;
       await p.fill('#cpf', x.cpf); await p.click('[data-acao="criarSenha"]'); await p.waitForSelector(caso[1]);
       afirmar((await p.$eval(caso[1], function (c) { return c.value; })) === '', 'o campo volta vazio');
       await p.fill(caso[1], ''); await p.type(caso[1], caso[2]);
