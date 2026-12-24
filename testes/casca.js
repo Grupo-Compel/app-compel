@@ -2407,6 +2407,12 @@ var TESTES = {
         await p.click('[data-acao="semCodigo"]'); await p.waitForSelector('#ok');
         afirmar(x.L.pedidos[x.L.pedidos.length - 1].semCodigo === true, '"Não recebi" vai como semCodigo');
       }
+      // Trocar o CPF larga a prova da outra pessoa: campo, aviso e o que foi digitado (carta 2339, L1).
+      await p.fill('#cpf', '111');
+      afirmar(!(await p.$(caso[1])) && !(await p.$('#erro')) && !(await p.$('#ok')), 'outro CPF: sem campo nem aviso da pessoa anterior');
+      afirmar((await p.$eval('#senha2', function (c) { return c.value; })) === 'senha-nova-1', 'a senha digitada fica ao trocar o CPF');
+      await p.fill('#cpf', x.cpf); await p.click('[data-acao="criarSenha"]'); await p.waitForSelector(caso[1]);
+      afirmar((await p.$eval(caso[1], function (c) { return c.value; })) === '', 'o campo volta vazio');
       await p.fill(caso[1], ''); await p.type(caso[1], caso[2]);
       if (caso[0] === 'CODIGO') await p.fill(caso[1], caso[3]);
       await p.click('[data-acao="criarSenha"]'); await esperarTexto(p, 'Olá, Ana');

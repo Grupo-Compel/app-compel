@@ -299,7 +299,7 @@ function entrarComoEscolhida() {
    nascimento. O campo aparece na mesma tela, com o que já foi digitado. O primeiro pedido é aviso; a recusa é erro. */
 function pedirProva(r, soPedido) {
   var novo = !E.prova || E.prova.tipo !== r.pedirProva;
-  E.prova = { tipo: r.pedirProva };
+  E.prova = { tipo: r.pedirProva, cpf: soDigitos(($('cpf') || {}).value) };
   if (soPedido) { E.ok = r.erro || ''; E.erro = ''; E.ocupado = false; desenhar(); } else mostrarErro(r.erro || 'Não foi possível confirmar seus dados.');
   var c = $(r.pedirProva === 'CODIGO' ? 'codigoEmail' : 'nascimento'); if (c && (novo || soPedido)) c.focus();
 }
@@ -308,6 +308,14 @@ function campoDaProva() {
   if (E.prova.tipo === 'CODIGO') return campo('codigoEmail', 'Código que chegou no e-mail', 'type="tel" inputmode="numeric" autocomplete="one-time-code" maxlength="6"', 'São 6 números e vale por 15 minutos.') +
     botao('semCodigo', 'Não recebi ou não uso mais esse e-mail', false, true, E.ocupado);
   return campo('nascimento', 'Sua data de nascimento', 'type="tel" inputmode="numeric" autocomplete="bday" placeholder="dd/mm/aaaa" maxlength="10"', 'Dia, mês e ano. Se não conferir, fale com o RH da sua base.');
+}
+/* A prova pedida é de UM CPF (carta 2339, L1): trocou o CPF, somem o campo, o aviso e o que foi digitado nele. */
+function largarProvaDeOutroCpf(campoDoCpf) {
+  if (!E.prova || soDigitos(campoDoCpf.value) === E.prova.cpf) return;
+  var senha = ($('senha') || {}).value || '', senha2 = ($('senha2') || {}).value || '';
+  E.prova = null; E.ok = ''; E.erro = ''; desenhar();
+  if ($('senha')) $('senha').value = senha; if ($('senha2')) $('senha2').value = senha2;
+  var c = $('cpf'); if (c) { c.focus(); c.setSelectionRange(c.value.length, c.value.length); }
 }
 function comBarras(v) {
   var d = soDigitos(v).slice(0, 8);
@@ -1708,7 +1716,7 @@ document.addEventListener('click', function (ev) {
   if (a === 'esquecer') return esquecerNesteCelular();
 });
 document.addEventListener('input', function (ev) {
-  if (ev.target && ev.target.id === 'cpf') ev.target.value = mascaraDoCpf(ev.target.value);
+  if (ev.target && ev.target.id === 'cpf') { ev.target.value = mascaraDoCpf(ev.target.value); largarProvaDeOutroCpf(ev.target); }
   if (ev.target && ev.target.id === 'nascimento') ev.target.value = comBarras(ev.target.value);
   /* Mexer no CPF derruba o que veio depois dele (a matrícula e a senha), como no Portal: sem isso a matrícula de um CPF
      seguiria para outro. Tira o campo da tela sem redesenhar, senão o cursor sai do CPF. */
