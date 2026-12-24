@@ -1189,6 +1189,72 @@ var TESTES = {
     afirmar(!(await p.$('#preparandoRelato')), 'o aviso sai quando o relato abre');
     await a.ctx.close();
   },
+  T98_foto_leva_o_exif_do_original_e_diz_quando_nao_ha_local: async function () {
+    var x = loginComAna(), a = await abrir(x.L), p = a.page;
+    x.L.avisosDaPessoa = [];
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
+    await p.evaluate(function () {
+      // Um JPEG com o EXIF de um ponto inventado: 10°30' S, 20°15' O, GPS em 2026-11-10 13:05:09 UTC.
+      window.fotoDeTeste = function (comExif, semGpsNaData, grande, semFuso) {
+        var c = document.createElement('canvas'); c.width = 40; c.height = 30; c.getContext('2d').fillRect(0, 0, 40, 30);
+        return new Promise(function (ok) { c.toBlob(ok, 'image/jpeg'); }).then(function (b) { return b.arrayBuffer(); }).then(function (ab) {
+          var jpg = new Uint8Array(ab);
+          if (!comExif) return new File([jpg], 'f.jpg', { type: 'image/jpeg' });
+          var t = new DataView(new ArrayBuffer(400)), livre = 200, le = !grande;
+          function ifd(em, campos) {
+            t.setUint16(em, campos.length, le);
+            campos.forEach(function (c, i) {
+              var e = em + 2 + i * 12, tipo = c[1], v = c[2];
+              t.setUint16(e, c[0], le); t.setUint16(e + 2, tipo, le);
+              if (tipo === 4) { t.setUint32(e + 4, 1, le); t.setUint32(e + 8, v, le); return; }
+              var n = tipo === 2 ? v.length + 1 : v.length, onde = e + 8;
+              t.setUint32(e + 4, n, le);
+              if (tipo === 5 || n > 4) { onde = livre; t.setUint32(e + 8, livre, le); livre += tipo === 5 ? 8 * n : n + (n % 2); }
+              for (var k = 0; k < v.length; k++) {
+                if (tipo === 2) t.setUint8(onde + k, v.charCodeAt(k));
+                else { t.setUint32(onde + k * 8, v[k], le); t.setUint32(onde + k * 8 + 4, 1, le); }
+              }
+            });
+          }
+          t.setUint16(0, grande ? 0x4D4D : 0x4949); t.setUint16(2, 42, le); t.setUint32(4, 8, le);
+          ifd(8, [[0x8825, 4, 40], [0x8769, 4, 140]]);
+          var gps = [[1, 2, 'S'], [2, 5, [10, 30, 0]], [3, 2, 'W'], [4, 5, [20, 15, 0]]];
+          if (!semGpsNaData) gps.push([7, 5, [13, 5, 9]], [0x1d, 2, '2026:11:10']);
+          ifd(40, gps);
+          ifd(140, [[0x9003, 2, '2026:11:10 09:05:09']].concat(semFuso ? [] : [[0x9011, 2, '-04:00']]));
+          var corpo = new Uint8Array(t.buffer), tam = corpo.length + 8;
+          var app1 = new Uint8Array([0xFF, 0xE1, tam >> 8, tam & 255, 69, 120, 105, 102, 0, 0]);
+          return new File([jpg.slice(0, 2), app1, corpo, jpg.slice(2)], 'f.jpg', { type: 'image/jpeg' });
+        });
+      };
+      window.meta = function (comExif, semGpsNaData, opcoes, grande, semFuso) {
+        return fotoDeTeste(comExif, semGpsNaData, grande, semFuso).then(function (f) { return Casca.foto(f, opcoes); }).then(function (r) { return r.meta; });
+      };
+    });
+    await a.ctx.clearPermissions();
+    var m = await p.evaluate(function () { return meta(true, false); });
+    afirmar(m.exifLat === -10.5 && m.exifLon === -20.25 && m.exifEm === '2026-11-10T13:05:09Z', 'EXIF do original: ' + JSON.stringify(m));
+    afirmar(m.semLocal === 'negado' && m.lat === undefined && !!m.tiradaEm, 'permissão negada: ' + JSON.stringify(m));
+    m = await p.evaluate(function () { return meta(true, true); });
+    afirmar(m.exifEm === '2026-11-10T09:05:09-04:00', 'sem hora do GPS vale a da câmera com fuso: ' + m.exifEm);
+    m = await p.evaluate(function () { return meta(true, true, undefined, false, true); });
+    afirmar(!('exifEm' in m) && m.exifLat === -10.5, 'hora da câmera sem fuso não serve: ' + JSON.stringify(m));
+    m = await p.evaluate(function () { return meta(true, false, undefined, true); });
+    afirmar(m.exifLat === -10.5 && m.exifLon === -20.25 && m.exifEm === '2026-11-10T13:05:09Z', 'a outra ordem de bytes: ' + JSON.stringify(m));
+    m = await p.evaluate(function () {
+      return fotoDeTeste(true).then(function (f) {   // o arquivo é montado antes: a montagem usa arrayBuffer
+        var antes = Blob.prototype.arrayBuffer; Blob.prototype.arrayBuffer = undefined;
+        return Casca.foto(f).then(function (r) { Blob.prototype.arrayBuffer = antes; return r.meta; });
+      });
+    });
+    afirmar(!!m.tiradaEm && !('exifEm' in m), 'sem Blob.arrayBuffer a foto sai, só sem o EXIF: ' + JSON.stringify(m));
+    m = await p.evaluate(function () { return meta(false, false, { semGps: true }); });
+    afirmar(!('exifEm' in m) && !('exifLat' in m) && !('semLocal' in m), 'galeria sem EXIF não inventa nada: ' + JSON.stringify(m));
+    await a.ctx.grantPermissions(['geolocation']); await a.ctx.setGeolocation({ latitude: -1.5, longitude: -2.5, accuracy: 7 });
+    m = await p.evaluate(function () { return meta(false, false); });
+    afirmar(m.lat === -1.5 && m.lon === -2.5 && !('semLocal' in m), 'com permissão vai a posição, sem semLocal: ' + JSON.stringify(m));
+    await a.ctx.close();
+  },
   T41_o_relato_do_ponto_de_exclamacao: async function () {
     var x = loginComAna(), a = await abrir(x.L), p = a.page;
     x.L.avisosDaPessoa = [];
@@ -1543,13 +1609,13 @@ var TESTES = {
     var y = loginComAna({ modulos: [OP] }), b = await abrir(y.L, { modoOperacao: 'servidor' }), q = b.page;
     await entrarCpf(q, formatado(y.cpf), 'senha-da-ana'); await esperarTexto(q, 'Olá, Ana');
     // Relato do Dalton (30/11, depois da virada do Financeiro): o acesso rápido da Operação sumia no modo servidor e a pessoa só
-    // achava o sistema em Sistemas completos. O botão volta, com a mesma regra de perfil, e abre o MESMO destino do cartão.
+    // achava o sistema em Sistemas completos. O botão volta, com a mesma regra de perfil, e abre o app de campo.
     afirmar(!!(await q.$('#atalhos [data-atalho="diario"]')), 'no modo servidor o Diário da equipe segue no acesso rápido, para quem tem o perfil');
     afirmar(!!(await q.$('#modulos .n-modulo[data-i="0"]')), 'no modo servidor o cartão da Operação aparece');
     var aguardar = b.ctx.waitForEvent('page');
     await q.click('#modulos .n-modulo[data-i="0"]');
     var janela = await aguardar;
-    await janela.waitForURL(/modulo\.teste\.invalid\/operacao\/celular#t=tok-/);
+    await janela.waitForURL(/modulo\.teste\.invalid\/operacao\/entrar#t=tok-/);   // o módulo completo (carta Operação → App nº 1)
     afirmar(janela.url().indexOf('?t=') < 0, 'o token da Operação nova vai no fragmento (#t=), que não chega ao registro do servidor: ' + janela.url());
     afirmar(!/blocos/.test(q.url()), 'o app não podia abrir a tela guardada do bloco antigo: ' + q.url());
     var aguardar2 = b.ctx.waitForEvent('page');
