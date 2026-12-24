@@ -1275,7 +1275,7 @@ var TESTES = {
     // Voltou a aceitar: o que faltava sobe com a sessão de quem fez, e o resto de quem saiu vai embora sem toque.
     aceita = true;
     await p.goto(base + '/index.html');
-    await p.waitForFunction(function () { return cascaLer('saida').then(function (s) { return !s || !s['99901']; }); }, null, { timeout: 20000 });
+    for (var i = 0; i < 100 && (await guardado('sessoes:seguranca')).indexOf('99901') >= 0; i++) await p.waitForTimeout(200);
     afirmar(enviados.join() === 'ss-ana', 'sobe com a sessão de quem fez: ' + enviados.join());
     afirmar((await guardado('sessoes:seguranca')).indexOf('99901') < 0, 'enviado tudo, a sessão sai sozinha');
 
@@ -1291,6 +1291,7 @@ var TESTES = {
     afirmar((await guardado('sessoes:seguranca')).indexOf('99901') < 0, 'a sessão saiu no prazo');
     afirmar(enviados.length === 1, 'depois do prazo não sobe sozinho');
     afirmar((await texto(p, '#avisoSaida')).indexOf('Ana') < 0, 'o aviso não diz de quem é');
+    await p.click('[data-acao="escolher"][data-chave=""]');
     await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
     afirmar((await guardado('saida')).indexOf('99901') < 0, 'a própria pessoa entrou: a marca sai');
     await a.ctx.close();
