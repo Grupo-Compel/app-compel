@@ -1295,6 +1295,19 @@ var TESTES = {
     afirmar((await guardado('saida')).indexOf('99901') < 0, 'a própria pessoa entrou: a marca sai');
     await a.ctx.close();
   },
+  /* Carta 2446 L3: se o bloco não sabe contar o que espera, o App pergunta em vez de tratar como zero. */
+  T116_tirar_dados_sem_conseguir_contar_avisa: async function () {
+    var x = loginComAna(), a = await abrir(x.L), p = a.page, frase = '';
+    await entrarCpf(p, x.cpf, 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
+    await p.waitForFunction(function () { return !!CASCA_ENVIOS.exemplo; });
+    await p.evaluate(function () { delete CASCA_ENVIOS.exemplo.pendentes; });
+    p.on('dialog', function (d) { frase = d.message(); d.dismiss(); });
+    await p.click('[data-aba="perfil"]'); await p.click('[data-acao="esquecer"]');
+    await p.waitForTimeout(500);
+    afirmar(/Não consegui conferir se falta enviar/.test(frase), 'devia perguntar quando não sabe contar: ' + JSON.stringify(frase));
+    afirmar((await oQueEstaGuardado(p)).indexOf('Ana') >= 0, 'quem desiste não perde nada');
+    await a.ctx.close();
+  },
   /* Os avisos da pessoa (cartas nº 18 e 19 com o Núcleo, 25/10/2026): só aparecem quando o login os manda, o "lido"
      só onde vier marcavel, e o aviso marcado sai da tela. Sem o campo, nada muda e o "!" não aparece. */
   T40_os_avisos_da_pessoa_e_o_marcar_como_lido: async function () {

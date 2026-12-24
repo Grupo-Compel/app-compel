@@ -402,10 +402,12 @@ function esquecerNesteCelular() {
   var quem = E.atual.chave;
   // O que falta enviar não se perde calado: a pessoa é avisada antes e pode desistir para enviar primeiro.
   return Promise.all(blocosQueEnviam().map(function (b) { return cascaPendentes(b.id); })).then(function (v) {
-    var n = v.reduce(function (t, x) { return t + (+x || 0); }, 0);
+    var n = v.reduce(function (t, x) { return t + (+x || 0); }, 0), semConta = v.some(function (x) { return x === null; });
     if (!E.atual || E.atual.chave !== quem) return null;
-    if (n && !window.confirm('Há ' + (n === 1 ? '1 lançamento' : n + ' lançamentos') + ' por enviar neste celular: conecte e espere enviar. Se tirar agora, o que falta não é apagado: sobe sozinho quando houver sinal, por até 24 horas, e aí o resto dos seus dados sai. Tirar os seus dados mesmo assim?')) return null;
-    return tirarOsDados(n);
+    var oQue = n ? 'Há ' + (n === 1 ? '1 lançamento' : n + ' lançamentos') + ' por enviar neste celular' : 'Não consegui conferir se falta enviar algo neste celular';
+    if ((n || semConta) && !window.confirm(oQue + ': conecte e espere enviar. Se tirar agora, o que falta não é apagado: sobe sozinho quando houver sinal, por até 24 horas, e aí o resto dos seus dados sai. Tirar os seus dados mesmo assim?')) return null;
+    // Sem a conta, a sessão de envio fica do mesmo jeito: na dúvida, há o que enviar.
+    return tirarOsDados(n || (semConta ? 1 : 0));
   });
 }
 function tirarOsDados(faltam) {
