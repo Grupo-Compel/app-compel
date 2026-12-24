@@ -3234,6 +3234,63 @@ var TESTES = {
     afirmar(irr && irr.categoria === 'FROTA' && irr.culpaDoCondutor === 'SIM', 'a área e a culpa vão no item: ' + JSON.stringify(irr));
     await a.ctx.close();
   },
+  /* Pedido 292: marcou problema no último checklist e hoje marca OK, responde antes de salvar; sem sinal também. */
+  T112_seguranca_epi_ja_foi_corrigido: async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;
+    var d = new Date(Date.now() - 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Campo_Grande' });
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'ss-1', valeAte: new Date(Date.now() + 6 * 36e5).toISOString(), perfil: 'COLABORADOR' };
+      if (c.acao === 'pacote') return { ok: true, versao: 'v1', perfil: 'COLABORADOR', pessoa: { funcao: 'Eletricista' }, itensEpi: [{ item: 'Luva de vaqueta', funcoes: [] }, { item: 'Botina', funcoes: [] }], exigencias: { epi: true, luvas: 'NAO', veicular: false }, problemasDeEpi: { '99901': { d: d, itens: ['Luva de vaqueta', 'Botina'], estados: { Botina: 'falta' } } } };
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await p.setViewportSize({ width: 375, height: 812 });
+    await p.goto(base + '/blocos/seguranca/index.html'); await p.waitForFunction(function () { return typeof S !== 'undefined' && !!S.pacote; }, null, { timeout: 15000 });
+    await p.evaluate(function () { S.tela = 'epi'; S.form = null; desenhar(); });
+    await a.ctx.setOffline(true);
+    await p.click('[data-acao="todosOk"]');
+    await esperarTexto(p, 'Ontem você marcou problema em: Luva de vaqueta. Já foi corrigido?');
+    await esperarTexto(p, 'Ontem você marcou que faltava: Botina.');
+    afirmar(await p.isDisabled('[data-acao="salvarEpi"]'), 'sem responder não salva');
+    if (process.env.CAPTURAS292) await p.screenshot({ path: process.env.CAPTURAS292 + '/pergunta_375.png', fullPage: true });
+    await p.click('[data-acao="respOntem"][data-i="0"][data-v="sim"]');
+    await p.click('[data-acao="respOntem"][data-i="1"][data-v="nao"]');
+    afirmar(await p.evaluate(function () { return S.form.estados.Botina; }) === 'falta', '"Ainda não" devolve o item ao que era');
+    if (process.env.CAPTURAS292) await p.screenshot({ path: process.env.CAPTURAS292 + '/respostas_375.png', fullPage: true });
+    await p.click('[data-acao="salvarEpi"]'); await esperarTexto(p, 'Checklist de EPI/EPC salvo.');
+    var r = await p.evaluate(function () { return SEG_BANCO.listar('registros').then(function (l) { return l.filter(function (x) { return x.tipo === 'epi'; })[0]; }); });
+    afirmar(JSON.stringify(r.perguntaDeOntem) === JSON.stringify([{ item: 'Luva de vaqueta', corrigido: 'sim' }, { item: 'Botina', corrigido: 'nao' }]), 'as respostas vão no registro: ' + JSON.stringify(r.perguntaDeOntem));
+    await a.ctx.close();
+  },
+  /* Linha, 24/12/2026: guarda no bloco, toca em "Tirar meus dados", lê o armazenamento e não acha nada da pessoa. */
+  T114_seguranca_tirar_meus_dados_nao_deixa_nada_no_bloco: async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'ss-1', valeAte: new Date(Date.now() + 6 * 36e5).toISOString(), perfil: 'COLABORADOR' };
+      if (c.acao === 'pacote') return { ok: true, versao: 'v1', perfil: 'COLABORADOR', pessoa: { funcao: 'Eletricista' }, problemasDeEpi: { '99901': { d: '2026-12-23', itens: ['Luva de vaqueta'] } } };
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await p.goto(base + '/blocos/seguranca/index.html'); await p.waitForFunction(function () { return typeof S !== 'undefined' && !!S.pacote; }, null, { timeout: 15000 });
+    await p.evaluate(function () {
+      return segGravarConfig('rascunho', { form: { id: 'r' } }).then(function () {
+        return SEG_BANCO.gravar('registros', { id: 'ja-foi', estado: 'enviado', enviadoEm: new Date().toISOString(), tipo: 'epi', carimbo: { feitoPor: { matricula: '99901', nome: 'Ana Teste Exemplo' } }, itens: [{ item: 'Luva de vaqueta', estado: 'problema' }] });
+      });
+    });
+    function guardado() {
+      return p.evaluate(function () { return Promise.all([SEG_BANCO.listar('config'), SEG_BANCO.listar('registros'), SEG_BANCO.listar('fotos')]).then(function (v) { return JSON.stringify(v); }); });
+    }
+    afirmar(/99901/.test(await guardado()), 'antes do toque o bloco guarda coisa da pessoa');
+    await p.goto(base + '/index.html'); await p.waitForFunction(function () { return !!CASCA_ENVIOS.seguranca; });
+    await p.click('[data-aba="perfil"]'); await p.click('[data-acao="esquecer"]');
+    await esperarTexto(p, 'Seus dados saíram deste celular');
+    await p.goto(base + '/vazio.html'); await p.addScriptTag({ url: base + '/servicos.js' }); await p.addScriptTag({ url: base + '/blocos/seguranca/envio.js' });
+    var resto = await guardado();
+    afirmar(!/99901|Ana|Luva/.test(resto), 'não devia sobrar nada da pessoa no bloco: ' + resto);
+    await a.ctx.close();
+  },
   T96_seguranca_a_foto_pronta_nao_tira_o_cursor: async function () {
     var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
     var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;
