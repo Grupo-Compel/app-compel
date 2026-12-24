@@ -303,6 +303,8 @@ function pedirProva(r, soPedido, cpfPedido) {
     var senha = ($('senha') || {}).value || '', senha2 = ($('senha2') || {}).value || '';
     E.ocupado = false; desenhar();
     if ($('senha')) $('senha').value = senha; if ($('senha2')) $('senha2').value = senha2;
+    // A pessoa está digitando o CPF: o redesenho não pode fechar o teclado (carta 2362, L1).
+    var cp = $('cpf'); if (cp) { cp.focus(); cp.setSelectionRange(cp.value.length, cp.value.length); }
     return;
   }
   var novo = !E.prova || E.prova.tipo !== r.pedirProva;
