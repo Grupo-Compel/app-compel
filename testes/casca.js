@@ -3234,6 +3234,77 @@ var TESTES = {
     afirmar(irr && irr.categoria === 'FROTA' && irr.culpaDoCondutor === 'SIM', 'a área e a culpa vão no item: ' + JSON.stringify(irr));
     await a.ctx.close();
   },
+  /* O SQP com todas as perguntas (pedido 715, carta 2453): as oito etapas em 375, sem sinal, até o registro na fila. O que este
+     teste segura: o Continuar e o Enviar não passam com pergunta sem resposta, e as `respostas` vão no registro. */
+  T115_seguranca_sqp_completo_as_oito_etapas_sem_sinal: async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
+    var SN = ['Sim', 'Não'];
+    function um(k, sec, extra) { return Object.assign({ k: k, sec: sec, p: 'Pergunta ' + k, tipo: 'um', op: SN }, extra || {}); }
+    var PERG = [
+      um('P', 'Antes de começar', { tipo: 'texto' }), um('T', 'Antes de começar', { outro: 'Com irregularidade (escreva)' }),
+      um('BO', 'Segurança no local'), um('BP', 'Segurança no local', { tipo: 'texto', quando: { k: 'BO', v: 'Não' } }), um('V', 'Segurança no local', { tipo: 'varios' }),
+      um('X', '5 Regras de Ouro'), um('AO', 'Irregularidade'),
+      um('AP', 'Irregularidade', { onde: 'irregularidade', tipo: 'varios', op: ['EPI', 'EPC'] }), um('AS', 'Irregularidade', { onde: 'irregularidade', op: ['Sim', 'Não - previsão em até 10 dias'] }),
+      um('AU', 'Irregularidade', { onde: 'irregularidade' }), um('AX', 'Perdas e qualidade')
+    ];
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'ss-1', valeAte: new Date(Date.now() + 6 * 36e5).toISOString(), perfil: 'INSPETOR' };
+      if (c.acao === 'pacote') return { ok: true, versao: 'v1', perfil: 'INSPETOR', pessoa: { matricula: '000001', nome: 'Pessoa Teste', funcao: 'INSPETOR', bases: ['DOU'] }, perguntasSqp: PERG, desvios: [{ id: 'D-1', desvio: 'Sem cone', area: '', nivel: 'leve', palavras: [] }], exigencias: { epi: true, luvas: 'NAO', veicular: false } };
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await p.setViewportSize({ width: 375, height: 812 });
+    await p.goto(base + '/blocos/seguranca/index.html'); await p.waitForFunction(function () { return typeof S !== 'undefined' && !!S.pacote; }, null, { timeout: 15000 });
+    await p.evaluate(function () { S.tela = 'sqp'; S.form = null; desenhar(); });
+    await a.ctx.setOffline(true);
+    function onde() { return p.evaluate(function () { return S.form ? S.form.etapa : 0; }); }
+    function sqpsGravados() { return p.evaluate(function () { return SEG_BANCO.listar('registros').then(function (l) { return l.filter(function (z) { return z.tipo === 'sqp'; }); }); }); }
+    async function seguir(esperada) {
+      await p.click('[data-acao="etapaSeguir"]'); await p.waitForTimeout(80);
+      afirmar((await onde()) === esperada, 'devia estar na etapa ' + esperada + ' e está na ' + (await onde()));
+      var larg = await p.evaluate(function () { return document.documentElement.scrollWidth; });
+      afirmar(larg <= 375, 'etapa ' + esperada + ' passa da largura do celular: ' + larg);
+    }
+    async function marcar(k, v) { await p.click('[data-acao="respUm"][data-k="' + k + '"][data-v="' + v + '"]'); }
+    async function foto(n) { if (!process.env.CAPTURA) return; await capturar(p, 'sqp-' + n); await p.setViewportSize({ width: 375, height: 812 }); }
+
+    await p.evaluate(function () { S.form.equipe = 'B203'; S.form.local = 'Rua Inventada'; desenhar(); });
+    await foto('1-equipe'); await seguir(2);
+    await seguir(2); // sem responder, o Continuar não anda
+    await p.fill('[data-resp="P"]', 'troca de poste'); await marcar('T', '__outro');
+    await seguir(2); // "Outro" sem escrever também não
+    await p.fill('[data-outro="T"]', 'laudo vencido'); await foto('2-antes'); await seguir(3);
+    await marcar('BO', 'Não'); await p.click('[data-acao="respVarios"][data-k="V"][data-v="Sim"]');
+    await seguir(3); // o motivo aparece com o "Não" e é obrigatório
+    await p.fill('[data-resp="BP"]', 'motivo inventado'); await foto('3-local'); await seguir(4);
+    await marcar('X', 'Não'); await foto('4-execucao'); await seguir(5);
+    await marcar('AO', 'Sim');
+    await p.click('[data-acao="novaIrr"]');
+    await p.evaluate(function () { S.form.nova.desvio = 'D-1'; S.form.nova.foto = 'foto-x'; desenhar(); });
+    await p.fill('[data-nova="obs"]', 'cone caido');
+    await p.click('[data-acao="irrVarios"][data-v="EPI"]'); await p.click('[data-acao="irrUm"][data-k="AS"] >> nth=1');
+    afirmar(await p.isDisabled('[data-acao="addIrr"]'), 'falta a penalização: não acrescenta');
+    await p.click('[data-acao="irrUm"][data-k="AU"][data-v="Não"]'); await foto('5-irregularidade'); await p.click('[data-acao="addIrr"]');
+    await seguir(6);
+    await marcar('AX', 'Sim'); await foto('6-qualidade'); await seguir(7); await foto('7-fotos'); await seguir(8); await foto('8-revisar');
+
+    // Uma resposta que some (rascunho antigo, pacote novo) segura o Enviar e diz a etapa.
+    await p.evaluate(function () { delete S.form.r.P; desenhar(); });
+    await p.click('[data-acao="salvarSqp"]'); await p.waitForTimeout(400);
+    afirmar((await sqpsGravados()).length === 0, 'com pergunta sem resposta não grava');
+    await esperarTexto(p, 'Etapa 2:');
+    await p.evaluate(function () { S.form.r.P = 'troca de poste'; desenhar(); });
+    await p.click('[data-acao="salvarSqp"]'); await p.waitForTimeout(400);
+    var regs = await sqpsGravados();
+    afirmar(regs.length === 1, 'uma inspeção na fila: ' + regs.length);
+    var i = regs[0].inspecao || (regs[0].dados && regs[0].dados.inspecao) || {};
+    var veio = JSON.stringify(i.respostas);
+    var certo = JSON.stringify({ P: 'troca de poste', T: 'laudo vencido', BO: 'Não', BP: 'motivo inventado', V: ['Sim'], X: 'Não', AO: 'Sim', AX: 'Sim', irregularidades: [{ AP: ['EPI'], AS: 'Não - previsão em até 10 dias', AU: 'Não' }] });
+    afirmar(veio === certo, 'as respostas vão no registro: ' + veio);
+    afirmar(i.irregularidades.length === 1 && i.irregularidades[0].sqp === undefined, 'a irregularidade vai sem o rascunho das perguntas');
+    await a.ctx.close();
+  },
   T96_seguranca_a_foto_pronta_nao_tira_o_cursor: async function () {
     var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
     var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;
