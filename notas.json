@@ -1,6 +1,8 @@
 {
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
+    { "titulo": "App 1.33.2 · 24/12/2026", "itens": [
+      "No primeiro acesso, o que você está digitando não é mais interrompido quando uma resposta atrasada chega." ] },
     { "titulo": "App 1.33.1 · 24/12/2026", "itens": [
       "No primeiro acesso, ao trocar o CPF o app limpa o pedido de confirmação que era do CPF anterior." ] },
     { "titulo": "App 1.33.0 · 24/12/2026", "itens": [

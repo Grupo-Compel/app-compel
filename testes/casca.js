@@ -2418,6 +2418,13 @@ var TESTES = {
       afirmar(!(await p.$(caso[1])) && !(await p.$('#erro')) && !(await p.$('#ok')), 'resposta atrasada de outro CPF é ignorada');
       afirmar((await p.evaluate(function () { return document.activeElement && document.activeElement.id; })) === 'cpf', 'o cursor continua no CPF depois da resposta ignorada');
       afirmar((await p.$eval('#senha2', function (c) { return c.value; })) === 'senha-nova-1', 'a senha digitada fica depois da resposta ignorada');
+      // A resposta velha chega com a pessoa já no e-mail: ela continua escrevendo ali (carta 2366, L1).
+      await p.fill('#cpf', x.cpf); await p.click('[data-acao="criarSenha"]'); await p.fill('#cpf', '111');
+      await p.fill('#email', ''); await p.type('#email', 'bia@');
+      await p.waitForTimeout(1500);
+      await p.keyboard.type('exemplo.com');
+      afirmar((await p.$eval('#email', function (c) { return c.value; })) === 'bia@exemplo.com', 'o e-mail que estava sendo digitado não é cortado');
+      await p.fill('#email', 'ana@exemplo.com');
       x.L.demora = 0;
       await p.fill('#cpf', x.cpf); await p.click('[data-acao="criarSenha"]'); await p.waitForSelector(caso[1]);
       afirmar((await p.$eval(caso[1], function (c) { return c.value; })) === '', 'o campo volta vazio');

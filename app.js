@@ -301,10 +301,16 @@ function pedirProva(r, soPedido, cpfPedido) {
   // O login demorou e a pessoa já trocou o CPF (carta 2358, L1): a resposta era de outra, não se mostra.
   if (soDigitos(($('cpf') || {}).value) !== cpfPedido) {
     var senha = ($('senha') || {}).value || '', senha2 = ($('senha2') || {}).value || '';
+    var foco = document.activeElement || {}, onde = foco.id, ini = foco.selectionStart, fim = foco.selectionEnd;
     E.ocupado = false; desenhar();
     if ($('senha')) $('senha').value = senha; if ($('senha2')) $('senha2').value = senha2;
-    // A pessoa está digitando o CPF: o redesenho não pode fechar o teclado (carta 2362, L1).
-    var cp = $('cpf'); if (cp) { cp.focus(); cp.setSelectionRange(cp.value.length, cp.value.length); }
+    // O redesenho não pode fechar o teclado nem levar a digitação para outro campo (cartas 2362 e 2366).
+    var c0 = onde && $(onde);
+    if (c0) {
+      c0.focus();
+      // Campo de e-mail não aceita posicionar o cursor: regravar o valor o deixa no fim.
+      if (typeof ini === 'number') c0.setSelectionRange(ini, fim); else { var v = c0.value; c0.value = ''; c0.value = v; }
+    }
     return;
   }
   var novo = !E.prova || E.prova.tipo !== r.pedirProva;
