@@ -21,7 +21,7 @@ function carregar() {
     cascaBanco: function () { return banco; }, cascaBlocoEnvia: function (id, o) { registrado = o; } };
   vm.createContext(caixa);
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'envio.js'), 'utf8'), caixa);
-  return { tabelas: tabelas, bloco: registrado, banco: banco };
+  return { tabelas: tabelas, bloco: registrado, banco: banco, fn: caixa };
 }
 
 function registroNovo(id) { return { id: id, tipo: 'relato', carimbo: { feitoEm: '2026-11-29T10:00:00Z', feitoPor: { matricula: '000001' } }, relato: { descricao: 'teste' } }; }
@@ -108,6 +108,37 @@ function ctxCom(resposta, chamadas) {
   var outra = registroNovo('r13'); outra.estado = 'guardado'; outra.carimbo.feitoPor = { matricula: '000002' }; await n8.banco.gravar('registros', outra);
   await n8.bloco.enviar(ctx12);
   afirmar(pedidos12 === 3, 'a espera é por matrícula: outra pessoa da fila tem a vez dela (pediram ' + pedidos12 + ')');
+
+  // "já foi corrigido?" (pedido 292): de qual checklist sai a pergunta, e o que fica no aparelho.
+  var q = carregar().fn, hoje = '2026-12-24';
+  function epi(dia, itens, dono, quem) { return { tipo: 'epi', dia: dia, guardadoEm: dia + 'T10:00', estado: 'guardado', carimbo: { feitoPor: { matricula: quem || dono }, emNomeDe: { matricula: dono } }, itens: itens }; }
+  var pac = { problemasDeEpi: { '000001': { d: '2026-12-23', itens: ['Luva', 'Perneira'], estados: { Perneira: 'falta' } }, '000002': { d: '2026-12-23', itens: ['Capacete'] } } };
+  var p1 = q.segProblemaDeOntem(pac, [], '1', hoje);
+  afirmar(p1.d === '2026-12-23' && p1.estados.Luva === 'problema' && p1.estados.Perneira === 'falta' && !p1.estados.Capacete, 'do pacote: só o da própria pessoa; sem estado, vale problema');
+  var p2 = q.segProblemaDeOntem(pac, [epi('2026-12-23', [{ item: 'Luva', estado: 'ok' }, { item: 'Botina', estado: 'problema' }], '000001')], '000001', hoje);
+  afirmar(p2.estados.Botina === 'problema' && !p2.estados.Luva, 'o checklist deste aparelho do mesmo dia vale mais que o do pacote');
+  afirmar(!q.segProblemaDeOntem({}, [epi('2026-12-23', [{ item: 'Luva', estado: 'problema' }], '000002', '000001')], '000001', hoje), 'o checklist que fiz por um colega não é meu');
+  afirmar(!q.segProblemaDeOntem({}, [epi('2026-12-19', [{ item: 'Luva', estado: 'problema' }], '000001')], '000001', hoje), 'passou de 4 dias: não pergunta');
+  afirmar(!q.segProblemaDeOntem({}, [epi(hoje, [{ item: 'Luva', estado: 'problema' }], '000001')], '000001', hoje), 'o checklist de hoje não é o de ontem');
+  afirmar(q.segQuandoFoi('2026-12-23', hoje) === 'Ontem' && q.segQuandoFoi('2026-12-20', hoje) === 'No domingo (20/12)', 'a frase diz o dia certo');
+  var so = q.segSoOMeuProblema(pac, '000001');
+  afirmar(Object.keys(so.problemasDeEpi).join() === '000001' && pac.problemasDeEpi['000002'], 'no aparelho fica só o meu (e o pacote que chegou não é alterado)');
+  var sem = carregar();
+  await sem.banco.gravar('config', { chave: 'ultimaMatricula', valor: '000001' }); await sem.banco.gravar('config', { chave: 'pacote', valor: pac });
+  await sem.bloco.enviar({ sessaoDe: function () { return Promise.resolve(''); }, postar: function () { return Promise.resolve({ ok: true }); } });
+  afirmar(!sem.tabelas.config.pacote.valor.problemasDeEpi, 'sem sessão (a pessoa saiu do aparelho), o que ela marcou sai');
+
+  // "Tirar meus dados": nada da pessoa fica, menos o que ainda não subiu; o colega não é tocado.
+  var z = carregar(), meu = { matricula: '000001' }, outro = { matricula: '000002' };
+  function poe(t, o) { return z.banco.gravar(t, o); }
+  await poe('config', { chave: 'ultimaMatricula', valor: '000001' }); await poe('config', { chave: 'pacote', valor: pac }); await poe('config', { chave: 'sessao:000001', valor: { valeAte: 1 } });
+  await poe('config', { chave: 'sessao:000002', valor: { valeAte: 1 } }); await poe('config', { chave: 'rascunho', valor: { form: {} } });
+  await poe('registros', { id: 'a', estado: 'enviado', carimbo: { feitoPor: meu } }); await poe('registros', { id: 'b', estado: 'guardado', carimbo: { feitoPor: meu } });
+  await poe('registros', { id: 'c', estado: 'enviado', carimbo: { feitoPor: outro } }); await poe('fotos', { id: 'fa', idRegistro: 'a' });
+  await z.bloco.esquecer('000001');
+  var cfg = Object.keys(z.tabelas.config).sort().join();
+  afirmar(cfg === 'sessao:000002', 'do guardado em config sobra só o do colega: ' + cfg);
+  afirmar(Object.keys(z.tabelas.registros).sort().join() === 'b,c' && !z.tabelas.fotos.fa, 'o meu já enviado e a foto saem; o que falta enviar e o do colega ficam');
 
   console.log(falhas ? '\n' + falhas + ' falha(s).' : '\nTodos passaram.');
   process.exit(falhas ? 1 : 0);

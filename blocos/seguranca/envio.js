@@ -83,18 +83,63 @@ function segEnviarFotosDe(ctx, registro, sessao) {
   });
 }
 
+/* ---------- "já foi corrigido?" (pedido 292, Dalton 24/12/2026) ----------
+   O pacote traz o que estava com problema ou faltando no último checklist. No aparelho fica SÓ o da própria pessoa. */
+var SEG_DIAS_PERGUNTA_EPI = 4;
+function segMat(m) { return String(m == null ? '' : m).trim().replace(/^0+(?=\d)/, ''); }
+function segSoOMeuProblema(pacote, mat) {
+  if (!pacote || !pacote.problemasDeEpi) return pacote;
+  var c = {}; Object.keys(pacote).forEach(function (k) { c[k] = pacote[k]; });
+  delete c.problemasDeEpi;
+  Object.keys(pacote.problemasDeEpi).forEach(function (k) { if (mat && segMat(k) === segMat(mat)) { c.problemasDeEpi = {}; c.problemasDeEpi[k] = pacote.problemasDeEpi[k]; } });
+  return c;
+}
+/* O último checklist da própria pessoa antes de hoje, até 4 dias atrás: o do servidor (pacote) ou o deste aparelho, o
+   mais novo. No empate vale o do aparelho, que tem o que ainda não subiu. Devolve { d, estados: { item: estado } }. */
+function segProblemaDeOntem(pacote, registros, mat, hoje) {
+  var limite = new Date(new Date(hoje + 'T12:00:00Z').getTime() - SEG_DIAS_PERGUNTA_EPI * 86400000).toISOString().slice(0, 10);
+  function vale(d) { return !!d && d < hoje && d >= limite; }
+  var local = null;
+  (registros || []).forEach(function (r) {
+    // De quem é o checklist é o "em nome de": o que eu fiz por um colega não é meu.
+    var dono = r.carimbo && (r.carimbo.emNomeDe || r.carimbo.feitoPor);
+    if (r.tipo !== 'epi' || r.estado === 'recusado' || !vale(r.dia) || !dono || segMat(dono.matricula) !== segMat(mat)) return;
+    if (!local || r.dia > local.dia || (r.dia === local.dia && String(r.guardadoEm) > String(local.guardadoEm))) local = r;
+  });
+  var doPacote = null, todos = pacote && pacote.problemasDeEpi || {};
+  Object.keys(todos).forEach(function (k) { if (segMat(k) === segMat(mat) && vale(todos[k] && todos[k].d)) doPacote = todos[k]; });
+  var estados = {};
+  if (doPacote && (!local || doPacote.d > local.dia)) {
+    (doPacote.itens || []).forEach(function (it) { estados[it] = (doPacote.estados || {})[it] === 'falta' ? 'falta' : 'problema'; });
+    return { d: doPacote.d, estados: estados };
+  }
+  if (!local) return null;
+  (local.itens || []).forEach(function (x) { if (x.estado === 'problema' || x.estado === 'falta') estados[x.item] = x.estado; });
+  return { d: local.dia, estados: estados };
+}
+function segQuandoFoi(d, hoje) {
+  var dias = Math.round((new Date(hoje + 'T12:00:00Z') - new Date(d + 'T12:00:00Z')) / 86400000);
+  if (dias === 1) return 'Ontem';
+  var s = new Date(d + 'T12:00:00Z').getUTCDay();
+  return ['No domingo', 'Na segunda', 'Na terça', 'Na quarta', 'Na quinta', 'Na sexta', 'No sábado'][s] + ' (' + d.slice(8) + '/' + d.slice(5, 7) + ')';
+}
+
 function segAtualizarPacote(ctx) {
   return segConfig('ultimaMatricula').then(function (mat) {
     if (!mat) return null;
     return ctx.sessaoDe(mat).then(function (sessao) {
-      if (!sessao) return null;
+      // Sem sessão a pessoa saiu do aparelho ("Tirar meus dados"): o que ela marcou nos EPIs sai junto.
+      if (!sessao) return segConfig('pacote').then(function (atual) {
+        if (atual && atual.problemasDeEpi) return segGravarConfig('pacote', segSoOMeuProblema(atual, ''));
+        return null;
+      });
       return Promise.all([segConfig('pacote'), segConfig('pacoteEm')]).then(function (v) {
         var atual = v[0];
         /* No máximo a cada 10 minutos: cada envio pedia o pacote, e cada pedido custa ao servidor a leitura do catálogo
            e da tabela de funções (revisão de 23/10/2026). Sem pacote, pede sempre. */
         if (atual && v[1] && Date.now() - new Date(v[1]).getTime() < SEG_PACOTE_MINUTOS * 60000) return null;
         return ctx.postar({ acao: 'pacote', sessao: sessao, versaoQueTenho: atual && atual.versao || '' }).then(function (p) {
-          if (p && p.ok && !p.igual) return segGravarConfig('pacote', p).then(function () { return segGravarConfig('pacoteEm', new Date().toISOString()); });
+          if (p && p.ok && !p.igual) return segGravarConfig('pacote', segSoOMeuProblema(p, mat)).then(function () { return segGravarConfig('pacoteEm', new Date().toISOString()); });
           if (p && p.ok && p.igual) return segGravarConfig('pacoteEm', new Date().toISOString());
           return null;
         });
@@ -119,7 +164,24 @@ function segLimparVelhos() {
   });
 }
 
+/* "Tirar meus dados deste celular" (Linha, 24/12/2026): o que o bloco guarda da pessoa sai na hora. O lançamento que
+   ainda não foi aceito pelo servidor fica (§5.5, cuidado 2): a casca avisa antes, e ele não se perde calado. */
+function segEsquecer(mat) {
+  if (!segMat(mat)) return Promise.resolve();
+  function meu(r) { var c = r.carimbo || {}; return segMat((c.emNomeDe || c.feitoPor || {}).matricula) === segMat(mat); }
+  return Promise.all([SEG_BANCO.listar('registros'), SEG_BANCO.listar('fotos'), segConfig('ultimaMatricula'), segConfig('pacote')]).then(function (v) {
+    var sai = {}, tira = [];
+    (v[0] || []).forEach(function (r) { if (r.estado === 'enviado' && meu(r)) { sai[r.id] = true; tira.push(SEG_BANCO.apagar('registros', r.id)); } });
+    (v[1] || []).forEach(function (f) { if (sai[f.idRegistro]) tira.push(SEG_BANCO.apagar('fotos', f.id)); });
+    ['sessao:', 'baseDia:', 'renovouEm:'].forEach(function (k) { tira.push(SEG_BANCO.apagar('config', k + mat)); });
+    if (segMat(v[2]) === segMat(mat)) ['pacote', 'pacoteEm', 'ultimaMatricula', 'rascunho'].forEach(function (k) { tira.push(SEG_BANCO.apagar('config', k)); });
+    else if (v[3] && v[3].problemasDeEpi) tira.push(segGravarConfig('pacote', segSoOMeuProblema(v[3], v[2])));
+    return Promise.all(tira);
+  });
+}
+
 cascaBlocoEnvia('seguranca', {
+  esquecer: segEsquecer,
   pendentes: function () { return segEsperando().then(function (l) { return l.length; }); },
   enviar: function (ctx) {
     var resumo = { enviados: 0, pendentes: 0, erro: '', semRede: false, servidorFora: false }, semSessao = {};
