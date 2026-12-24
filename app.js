@@ -394,11 +394,12 @@ function esqueciSenha() {
 
 /* Sair: a próxima pessoa entra. O que esta pessoa deixou guardado (o verificador, a sessão) continua, para ela entrar
    sem sinal amanhã e para a fila dos blocos subir com a sessão dela (FRONTEIRA §2.1). */
-function sair() { E.atual = null; E.escolhida = null; E.erro = ''; E.ok = ''; E.avisos = null; E.relato = null; return gravarAtual().then(function () { irPara('entrar'); }); }
+function sair() { desligarNotificacao(false); E.atual = null; E.escolhida = null; E.erro = ''; E.ok = ''; E.avisos = null; E.relato = null; return gravarAtual().then(function () { irPara('entrar'); }); }
 /* Tirar a pessoa deste celular: o verificador e a sessão saem. Não desliga nada no Núcleo (a sessão vence sozinha em
    30 dias sem contato, ou é cortada pelo administrador). */
 function esquecerNesteCelular() {
   if (!E.atual) return;
+  desligarNotificacao(true);
   var p = E.pessoas[E.atual.chave];
   delete E.pessoas[E.atual.chave]; E.atual = null; E.escolhida = null;
   // Sai também a sessão da pessoa em cada bloco. O que ela fez e ainda não subiu continua no banco do bloco: ficaria
@@ -1119,6 +1120,7 @@ function cartaoDoModulo(m, i) {
 function telaInicio() {
   var p = pessoaAtual(), mods = p.modulos || [];
   var h = '<p class="n-saudacao">Olá, ' + esc(primeiroNome(p.nome)) + '.</p>' + mensagens();
+  h += htmlDaNotificacao(false);
   h += avisoDaFilaPresa();
   var n = quantosNovos();
   if (n) h += '<div class="aviso info" id="avisoNovo">' + (n === 1 ? 'Há 1 aviso novo.' : 'Há ' + n + ' avisos novos.') + ' <a href="#" data-aba="avisos">Ver</a></div>';
@@ -1177,7 +1179,7 @@ function abrirAtalho(id, atalho) {
   location.href = b.entrada + '#ctx=' + cascaB64Url(JSON.stringify({ abrir: atalho, toque: Date.now() }));
 }
 function telaAvisos() {
-  var p = pessoaAtual(), h = '<p class="etiqueta n-secao app-sem-margem">Avisos</p>' + mensagens();
+  var p = pessoaAtual(), h = '<p class="etiqueta n-secao app-sem-margem">Avisos</p>' + mensagens() + htmlDaNotificacao(true);
   if (!comSinal()) h += '<div class="aviso atencao">Sem sinal: os avisos aparecem quando o celular tiver sinal.</div>';
   else if (!E.avisos) h += '<div class="carregando">Buscando os avisos…</div>';
   else if (E.avisos.erro) h += '<div class="aviso atencao">' + esc(E.avisos.erro) + '</div>';
@@ -1204,12 +1206,20 @@ function cartaoDeAviso(a, novo, fixa) {
     (a.arte ? '<img src="' + esc(a.arte) + '" alt="' + esc(a.titulo) + '" loading="lazy" style="aspect-ratio:' + prop + '">' : '') +
     (a.link ? '<a class="link-texto" href="' + esc(a.link) + '" target="_blank" rel="noopener">Abrir</a>' : '') + '</div>';
 }
+function indiceDoModulo(nome) {
+  var ms = (pessoaAtual() || {}).modulos || [];
+  for (var i = 0; i < ms.length; i++) if (ms[i].modulo === nome && ms[i].url && ms[i].liberado !== false) return i;
+  return -1;
+}
+function temModulo(nome) { return indiceDoModulo(nome) >= 0; }
 function avisosPessoaisHtml() {
   var l = E.avisos && E.avisos.pessoais || [];
   if (!l.length) return '';
   return '<div id="avisosPessoais">' + l.map(function (a) {
     return '<div class="cartao aviso-item app-pessoal">' + (a.origem ? '<div class="app-linha"><span class="app-cat">' + esc(a.origem) + '</span></div>' : '') +
       '<p class="app-texto">' + esc(a.texto) + '</p>' + (a.criadoEm ? '<span class="app-data">' + esc(brDe(a.criadoEm)) + '</span>' : '') +
+      (/^https:\/\/\S+$/.test(String(a.link || '')) ? '<a class="link-texto" href="' + esc(a.link) + '" target="_blank" rel="noopener">Abrir</a>' : '') +
+      (a.modulo && temModulo(a.modulo) ? '<button type="button" class="btn fantasma auto" data-acao="abrirDoAviso" data-modulo="' + esc(a.modulo) + '"' + (E.ocupado ? ' disabled' : '') + '>Abrir o sistema</button>' : '') +
       (a.marcavel === true ? '<button type="button" class="btn fantasma auto" data-acao="marcarLido" data-id="' + esc(a.id) + '"' + (comSinal() && !E.ocupado ? '' : ' disabled') + '>Marcar como lido</button>' : '') + '</div>';
   }).join('') + '</div>';
 }
@@ -1376,6 +1386,9 @@ function irPara(tela, ok) {
   if (tela === 'inicio' && !E.avisos) buscarAvisos();
   if (tela !== 'avisos') delete E.avisosNovosAntes;
   if (tela === 'envio') lerEnvio();
+  if (tela === 'inicio' || tela === 'avisos') prepararNotificacao();
+  // Quem tocou na notificação antes de entrar vai ao destino assim que o Início abre.
+  if (tela === 'inicio' && NOTIF.abrir) setTimeout(abrirAvisoPendente, 0);
   if (tela === 'perfil') { E.saude = null; lerSaude(); }
   if (tela === 'agenda') { E.agenda.form = null; E.agenda.confirma = null; E.agenda.sel = null; E.agenda.erro = ''; E.agenda.ancora = agHoje(); E.agenda.carregada = false; desenhar(); window.scrollTo(0, 0); return agCarregar(); }
   desenhar();
@@ -1727,6 +1740,9 @@ document.addEventListener('click', function (ev) {
   if (a === 'tirarPrint') { if (E.relato) E.relato.foto = ''; return desenhar(); }
   if (a === 'enviarRelato') return enviarRelato();
   if (a === 'tipoRelato') { if (E.relato && !E.ocupado) E.relato.tipo = b.dataset.tipo === 'SUGESTAO' ? 'SUGESTAO' : 'ERRO'; return desenhar(); }
+  if (a === 'ativarNotificacoes') return ativarNotificacoes();
+  if (a === 'adiarConvite') return adiarConvite();
+  if (a === 'abrirDoAviso') { var im = indiceDoModulo(b.getAttribute('data-modulo')); return im >= 0 ? abrirModulo(im) : undefined; }
   if (a === 'sair') return sair();
   if (a === 'esquecer') return esquecerNesteCelular();
 });
@@ -1786,6 +1802,7 @@ function iniciar() {
     var chaves = Object.keys(E.pessoas);
     E.escolhida = chaves.length === 1 ? chaves[0] : null;
     irPara(E.atual && entradaValeHoje() ? 'inicio' : 'entrar');
+    lerAvisoDoEndereco();
     perguntarSePedeMatricula();
     // O "!" da faixa das telas dos blocos chega aqui por #relatar (04/11/2026).
     if (location.hash === '#relatar') { try { history.replaceState(null, '', location.pathname); } catch (e) { } if (E.atual && E.relatoLigado) abrirRelato(E.tela, { motivo: 'aberto de outro sistema' }); }
