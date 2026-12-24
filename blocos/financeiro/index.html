@@ -6,8 +6,8 @@
 <title>Prestar contas · App Compel</title>
 <!-- Bloco Financeiro 0.1.0 (19/11/2026): prestar contas do caixa, 100% no app (decisão do Dalton, 18/11/2026, 16h30).
      O estilo é o da casca; o que o bloco inventou leva o prefixo fin- e fica aqui, curto, para não virar uma segunda
-     folha. A ordem dos scripts é a do bloco Segurança 0.7.5 (a do Suporte não está na base), sem os arquivos da fila:
-     este bloco é com sinal e sem fila. -->
+     folha. A ordem dos scripts é a do bloco Segurança 0.7.5. A fila (fila.js) é só do "Gastei do meu bolso" (bolso.js); o caixa
+     continua com sinal e sem fila. -->
 <link rel="stylesheet" href="../../estilo/fontes.css">
 <link rel="stylesheet" href="../../estilo/nucleo.css">
 <style>
@@ -42,16 +42,32 @@
   .fin-reprovado b { display: block; font-size: 16px; }
   .fin-reprovado small { display: block; margin: 2px 0 8px; color: var(--tinta-media, #5A5C63); font-size: 13px; }
   .fin-reprovado .btn { width: 100%; min-height: 48px; }
+  .fin-caixa.falta { border-left-color: #B87400; background: #FFF3DC; }
+  .fin-caixa.ok { border-left-color: #0E7A43; }
+  .fin-linha { display: flex; align-items: center; gap: 10px; box-sizing: border-box; }
+  .fin-texto { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .fin-valor { font: 700 16px Inter, sans-serif; white-space: nowrap; }
+  .fin-mini { flex: none; width: 52px; height: 62px; border-radius: 8px; overflow: hidden; background: #5A5C63; }
+  .fin-mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .fin-x { flex: none; width: 48px; height: 48px; margin: 0 -8px 0 0; border: 0; background: transparent; color: var(--tinta-media, #5A5C63); font: 24px/1 Inter, sans-serif; cursor: pointer; }
+  .fin-fotografar { margin: 8px 0; }
+  .fin-fotografar .btn { min-height: 52px; }
+  .fin-grande { display: block; width: 100%; max-height: 60vh; object-fit: contain; border-radius: 12px; background: #EEF0F2; margin: 8px 0; }
+  .fin-conferi { display: flex; gap: 10px; align-items: center; min-height: 48px; margin: 8px 0; font-size: 15px; }
+  .fin-conferi input { width: 24px; height: 24px; flex: none; }
   .oculto { display: none; }
 </style>
 </head>
 <body>
 <main class="conteudo" id="corpo"><div class="carregando">Abrindo…</div></main>
 <input type="file" id="arquivoFoto" accept="image/*" capture="environment" class="oculto">
+<input type="file" id="arquivoGaleria" accept="image/*" multiple class="oculto">
 <script src="../../config/login.js"></script>
 <script src="../../servicos.js"></script>
 <script src="../indice.js"></script>
 <script src="../../casca.js"></script>
+<script src="fila.js"></script>
+<script src="bolso.js"></script>
 <script src="tela.js"></script>
 </body>
 </html>

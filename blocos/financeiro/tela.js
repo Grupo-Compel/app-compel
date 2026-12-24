@@ -7,7 +7,7 @@
    O QUE A TELA NÃO FAZ, de propósito:
    - Não decide permissão. Quem pode prestar (PRESTACAO, dono do caixa) é do servidor do Financeiro; a tela só mostra
      o que ele devolve e repete a frase dele quando ele recusa.
-   - Não tem fila. É com sinal: sem sinal nada sai, e a tela diz isso com todas as letras (o Dalton disse "com sinal,
+   - Não tem fila (o caixa; o "Gastei do meu bolso", em bolso.js, tem a dele). É com sinal: sem sinal nada sai, e a tela diz isso com todas as letras (o Dalton disse "com sinal,
      sem fila"). O que a pessoa digitou fica na tela; a foto já enviada fica enviada.
    - Não manda sessão nem token. A casca preenche (Casca.postarComSessao), como no Suporte.
 
@@ -303,6 +303,7 @@ function enviarPrestacao() {
 function voltar() {
   // Com foto subindo ou gravação em curso o formulário não troca: a foto cairia na despesa errada (Revisão, carta 2193 L1).
   if (S.ocupado) return;
+  if (noBolso()) return voltarNoBolso() || Casca.voltar();
   S.msg = ''; S.info = '';
   if (S.tela === 'form' && F.idItem) { F = F.antes || formVazio(); desenhar(); return window.scrollTo(0, 0); }
   if (S.tela === 'form' || S.tela === 'feito' || S.tela === 'confirmarEnvio') {
@@ -414,7 +415,7 @@ function telaEnviado() {
 function desenhar() {
   var corpo = $('corpo');
   if (typeof Casca.barra === 'function') {
-    Casca.barra({ voltar: voltar, rotulo: S.tela === 'form' && F.idItem ? 'Voltar sem corrigir' : (S.tela === 'form' && S.caixas.length > 1 ? 'Meus caixas' : 'Início do app') });
+    Casca.barra({ voltar: voltar, rotulo: S.tela === 'bolsoDespesa' || S.tela === 'bolsoRecibo' ? 'Lista de despesas' : S.tela === 'bolsoEnvio' || S.tela === 'bolsoConta' ? 'Voltar' : S.tela === 'form' && F.idItem ? 'Voltar sem corrigir' : (S.tela === 'form' && S.caixas.length > 1 ? 'Meus caixas' : 'Início do app') });
   }
   var t = S.tela, tela = '';
   if (t === 'abrindo') tela = '<div class="carregando">Abrindo…</div>';
@@ -428,12 +429,13 @@ function desenhar() {
   else if (t === 'feito') tela = telaFeito();
   else if (t === 'confirmarEnvio') tela = telaConfirmarEnvio();
   else if (t === 'enviado') tela = telaEnviado();
+  else if (noBolso()) tela = telaDoBolso();
 
   /* A rolagem sobrevive ao redesenho; o foco não. Por isso ele só roda em ação da pessoa (salvar, tirar uma foto da lista),
      nunca a cada letra, e a chegada de uma foto usa `atualizarFotos`. */
   var rolagem = window.pageYOffset;
-  corpo.innerHTML = '<div id="avisos">' + htmlDosAvisos() + '</div>' + tela + '<div id="ajuda"></div>';
-  Casca.ajuda($('ajuda'), AJUDA);
+  corpo.innerHTML = '<div id="avisos">' + (noBolso() ? avisoSemSinal() : '') + htmlDosAvisos() + '</div>' + tela + '<div id="ajuda"></div>';
+  Casca.ajuda($('ajuda'), noBolso() ? AJUDA_DO_BOLSO : AJUDA);
   if (S._ultimaTela !== t) window.scrollTo(0, 0); else window.scrollTo(0, rolagem);
   S._ultimaTela = t;
   guardarRascunho();
@@ -461,6 +463,7 @@ function ligar() {
     var el = e.target.closest ? e.target.closest('[data-acao]') : null;
     if (!el || el.disabled) return;
     var a = el.getAttribute('data-acao');
+    if (a.indexOf('bolso') === 0) return tocouNoBolso(a, el);
     if (a === 'caixa') return abrirCaixa(el.getAttribute('data-id'));
     if (a === 'foto') { $('arquivoFoto').value = ''; return $('arquivoFoto').click(); }
     if (a.indexOf('tirarFoto-') === 0) { F.fotos.splice(parseInt(a.slice(10), 10), 1); F.chave = novaChave(); return desenhar(); }
@@ -475,6 +478,7 @@ function ligar() {
   /* Digitar não redesenha. A chave de repetição muda quando a pessoa mexe num campo depois de uma tentativa: se o
      primeiro envio tivesse chegado, devolver o resultado antigo engoliria a correção dela em silêncio. */
   var aoMudar = function (e) {
+    if (noBolso()) return digitouNoBolso(e.target, e.type);
     var campo = e.target && e.target.getAttribute ? e.target.getAttribute('data-campo') : null;
     if (!campo) return;
     F[campo] = e.target.value;
@@ -483,14 +487,18 @@ function ligar() {
   };
   corpo.addEventListener('input', aoMudar);
   corpo.addEventListener('change', aoMudar);
-  $('arquivoFoto').addEventListener('change', function (e) { tirarFoto(e.target.files && e.target.files[0]); });
+  $('arquivoFoto').addEventListener('change', function (e) {
+    if (noBolso()) return guardarFotos(e.target.files);
+    tirarFoto(e.target.files && e.target.files[0]);
+  });
+  ligarBolso();
 }
 
 function iniciar() {
   ligar();
   Casca.iniciar('financeiro').then(function (r) {
     S.pessoa = (r && r.pessoa) || null;
-    return carregarCaixas();
+    return r && r.contexto && r.contexto.abrir === ATALHO_DO_BOLSO ? abrirBolso() : carregarCaixas();
   }).catch(function () {
     S.tela = 'erro'; S.msg = 'Não consegui abrir o Financeiro agora. Tente de novo.'; desenhar();
   });
