@@ -377,6 +377,105 @@ function loginComAna(dados) {
   return { L: L, cpf: cpf };
 }
 
+/* ---------- o "Gastei do meu bolso" (T99 a T104) ---------- */
+var FIN_ADMIN = { modulo: 'FINANCEIRO', nome: 'Prestar contas', url: SERVIDOR_EXEMPLO, perfil: 'ADMIN', liberado: true };
+function centavos(v) { return v ? Math.round(Number(String(v).replace(/\./g, '').replace(',', '.')) * 100) : 0; }
+function emReais(c) { return (c / 100).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+function preencher(d, valor) { d.valor = valor; d.fornecedor = d.fornecedor || 'Loja Exemplo'; d.idClassificacao = d.idClassificacao || 'CXC001'; return d; }
+/* A lista do servidor, com as mesmas respostas do reembolso_do_app do Financeiro. */
+function novoBolso(op) {
+  var M = { itens: [], recibos: [], marcas: {}, salvoEm: 1, enviados: 0, perdidas: 0, repetidasNaFila: 0, perderResposta: 0, recusarTudo: '', recusarFoto: '', contaMudou: false };
+  function item(id, d) { return Object.assign({ id: id, valor: '', dataDespesa: '2026-12-20', fornecedor: '', idClassificacao: '', descricao: '', tipoDocumento: 'CUPOM', numDocumento: '', fotos: ['a-' + id], lidoPorIa: false, conferido: false }, d || {}); }
+  for (var i = 1; i <= (op.itens || 0); i++) M.itens.push(item('d-' + i, { fotos: ['a-igual'] }));
+  if (op.aprovada) {
+    M.itens = [item('d-1', { fornecedor: 'Restaurante Exemplo', valor: '64,90', idClassificacao: 'CXC002' }), item('d-2', { fornecedor: 'Posto Exemplo', valor: '90,00', idClassificacao: 'CXC001' }), item('d-3', { fornecedor: 'Papelaria Exemplo', valor: '42,50' }), item('d-4'),
+      item('d-5', { recibo: 'r-1', fornecedor: 'Mercado Exemplo', valor: '50,00', idClassificacao: 'CXC002' }), item('d-6', { recibo: 'r-1', fornecedor: 'Farmácia Exemplo', valor: '32,00', idClassificacao: 'CXC002' }),
+      item('d-7', { recibo: 'r-1', fornecedor: 'Padaria Exemplo', valor: '30,00', idClassificacao: 'CXC002' })];
+    M.recibos = [{ id: 'r-1', valor: '120,00', dataDespesa: '2026-12-20', fotos: ['a-r'] }];
+  }
+  function lista() {
+    var faltam = 0, total = 0;
+    var ds = M.itens.map(function (d) {
+      var f = []; if (!d.valor) f.push('valor'); if (!d.fornecedor) f.push('onde foi'); if (!d.idClassificacao) f.push('classificação');
+      if (f.length) faltam++; total += centavos(d.valor); return Object.assign({}, d, { faltas: f });
+    });
+    var rs = M.recibos.map(function (r) {
+      var meus = M.itens.filter(function (d) { return d.recibo === r.id; }), soma = meus.reduce(function (t, d) { return t + centavos(d.valor); }, 0), dif = centavos(r.valor) - soma, f = [];
+      if (!r.valor) f.push('valor do recibo'); if (r.valor && dif < 0) f.push('acertar R$ ' + emReais(-dif) + ' que os comprovantes têm a mais');
+      if (f.length) faltam++;
+      return Object.assign({}, r, { faltas: f, comprovantes: meus.length, soma: emReais(soma), diferenca: emReais(Math.abs(dif)), sentido: dif > 0 ? 1 : dif < 0 ? -1 : 0 });
+    });
+    return { ok: true, salvoEm: '2026-12-23T10:00:' + String(10 + M.salvoEm) + '.000Z', total: emReais(total), faltam: faltam, despesas: ds, recibos: rs, repetidas: op.itens === 2 && M.itens.length === 2 ? [[1, 2]] : [] };
+  }
+  M.responder = function (c) {
+    if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sf-1', valeAte: Date.now() + 6 * 36e5 };
+    if (op.fechada) return { ok: false, codigo: 'TELA_EM_AJUSTE', erro: 'Esta parte abre pelo Financeiro.' };
+    if (c.acao === 'reembolso') return Object.assign(lista(), { maximo: 40, escolheBase: false, idBase: 'B1', bases: [], bancos: [{ codigo: '001', texto: '001 Banco Exemplo' }],
+      classificacoes: [{ id: 'CXC001', nome: 'Combustível', grupo: '', dica: '' }, { id: 'CXC002', nome: 'Alimentação', grupo: '', dica: '' }], conta: { texto: 'Banco Exemplo, conta terminada em 21', forma: 'DEPOSITO' } });
+    if (c.acao === 'reembolsoFoto') {
+      if (M.recusarTudo) return { ok: false, ocupado: true, erro: M.recusarTudo };
+      if (M.recusarFoto) return { ok: false, fotoRecusada: true, erro: M.recusarFoto };
+      if (M.marcas[c.foto]) { M.repetidasNaFila++; return Object.assign(lista(), { jaTinha: true }); }
+      M.marcas[c.foto] = true; M.salvoEm++;
+      if (c.papel) {
+        var r = M.recibos.filter(function (y) { return y.id === c.recibo; })[0];
+        if (!r) M.recibos.push(r = { id: c.recibo, valor: '', dataDespesa: '', fotos: [] });
+        r.fotos = ['a-' + c.foto];
+      } else M.itens.push(item(c.foto, M.recibos.some(function (y) { return y.id === c.recibo; }) ? { recibo: c.recibo } : {}));
+      return c.papel ? lista() : Object.assign(lista(), { despesa: c.foto });
+    }
+    if (c.acao === 'reembolsoMudar') {
+      var d = M.itens.filter(function (y) { return y.id === c.despesa; })[0];
+      if (!d) return { ok: false, codigo: 'DESPESA_MUDOU', erro: 'Esta despesa não está mais na lista.', emAndamento: lista() };
+      ['valor', 'dataDespesa', 'fornecedor', 'idClassificacao', 'descricao', 'tipoDocumento', 'numDocumento', 'conferido'].forEach(function (k) { if (k in c) d[k] = c[k]; });
+      M.salvoEm++; return lista();
+    }
+    if (c.acao === 'reembolsoRecibo') {
+      var q = M.recibos.filter(function (y) { return y.id === c.recibo; })[0];
+      if (!q) M.recibos.push(q = { id: c.recibo, valor: '', dataDespesa: '', fotos: [] });
+      if ('valor' in c) q.valor = c.valor;
+      M.salvoEm++; return lista();
+    }
+    if (c.acao === 'reembolsoVerFoto') return { ok: true, tipo: 'image/png', dados: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' };
+    if (c.acao === 'enviarReembolso') {
+      if (c.salvoEm !== lista().salvoEm) return { ok: false, codigo: 'REEMBOLSO_MUDOU', erro: 'O reembolso mudou em outra tela.', emAndamento: lista() };
+      if (M.contaMudou && !c.contaConferida) return { ok: false, codigo: 'CONTA_DIFERENTE', erro: 'Confira a conta.', contas: [{ titulo: 'Conta deste pedido', de: 'Último pedido', linhas: [{ campo: 'Conta', antes: '•••21', agora: '•••34', mudou: true }] }] };
+      M.enviados++; return { ok: true, id: 'CX-9', total: '99,00', proximoPasso: 'O Financeiro vai conferir.' };
+    }
+    return { ok: true };
+  };
+  return M;
+}
+async function abrirOBolso(op) {
+  var S = novoServidor(), M = novoBolso(op || {}), x = loginComAna({ modulos: [FIN_ADMIN] }), a = await abrir(x.L, { servidor: S }), p = a.page;
+  S.responder = M.responder;
+  // A resposta perdida: o servidor grava, e o celular só vê a queda.
+  await a.ctx.route(SERVIDOR_EXEMPLO + '*', function (r) {
+    var c = JSON.parse(r.request().postData() || '{}');
+    if (c.acao !== 'reembolsoFoto' || !M.perderResposta) return r.fallback();
+    M.perderResposta--; M.perdidas++; M.responder(c); r.abort('failed');
+  });
+  await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+  await p.click('#atalhos [data-atalho="reembolso-app"]'); await p.waitForURL(/\/blocos\/financeiro\/index\.html#ctx=/); await esperarTexto(p, 'Gastei do meu bolso');
+  if (!(op && op.fechada)) await p.waitForSelector('[data-acao="bolsoCamera"]');
+  return { a: a, p: p, S: S, M: M };
+}
+/* Pelo mesmo caminho do botão: o arquivo que a câmera devolve chega a guardarFotos. */
+async function fotografar(p, n) {
+  await p.evaluate(async function (n) {
+    var l = [];
+    for (var i = 0; i < n; i++) {
+      var c = document.createElement('canvas'); c.width = 60 + i; c.height = 80; c.getContext('2d').fillRect(0, 0, 30, 30 + i);
+      l.push(new File([await new Promise(function (ok) { c.toBlob(ok, 'image/jpeg'); })], 'f.jpg', { type: 'image/jpeg' }));
+    }
+    window.guardou = guardarFotos(l); await new Promise(function (ok) { (function ver() { B.guardando ? setTimeout(ver, 20) : ok(); })(); });
+  }, n);
+}
+function naFila(p) { return p.evaluate(function () { return FIN_BANCO.listar('fotos').then(function (l) { return l.map(function (f) { return f.id; }); }); }); }
+async function capturar(p, nome) {
+  for (var larg of [375, 1280]) { await p.setViewportSize({ width: larg, height: 800 }); await p.screenshot({ path: process.env.CAPTURA + '_' + nome + '_' + larg + '.png', fullPage: true }); }
+}
+
 /* ---------- os testes ---------- */
 var TESTES = {
   T01_sem_endereco_ninguem_entra: async function () {
@@ -3083,6 +3182,156 @@ var TESTES = {
     await p.keyboard.type('no chao');
     afirmar((await p.evaluate(function () { return S.form.nova.obs; })) === 'cone no chao', 'a digitação segue no mesmo campo');
     await a.ctx.close();
+  },
+  /* "Gastei do meu bolso" (pedido 784). O servidor imitado guarda a lista de verdade: sem isso não se prova que a foto entra uma vez só. */
+  T99_financeiro_bolso_a_foto_sem_sinal_nao_se_perde_nem_dobra: async function () {
+    var b = await abrirOBolso(), p = b.p, M = b.M;
+    await b.a.ctx.setOffline(true); await esperarTexto(p, 'Sem sinal.');
+    await fotografar(p, 2);
+    await p.waitForFunction(function () { return document.querySelectorAll('.fin-linha').length === 2; });
+    await esperarTexto(p, 'Guardada neste celular, falta subir');
+    await esperarTexto(p, 'O envio precisa de sinal e das 2 despesas preenchidas.');
+    afirmar(await p.isDisabled('[data-acao="bolsoEnviar"]'), 'sem sinal não envia');
+    if (process.env.CAPTURA) await capturar(p, 'sem-sinal');
+    afirmar(M.itens.length === 0, 'nada subiu sem sinal');
+
+    // A primeira tentativa grava no servidor e a resposta se perde; a segunda é a mesma foto.
+    M.perderResposta = 1;
+    await b.a.ctx.setOffline(false);
+    await p.waitForFunction(function () { return B.enviando === false; });
+    for (var i = 0; i < 10 && (await naFila(p)).length; i++) { await p.evaluate(function () { return subirFotos(); }); await p.waitForTimeout(200); }
+    afirmar((await naFila(p)).length === 0, 'a fila esvaziou');
+    afirmar(M.itens.length === 2, 'duas fotos, duas despesas: ' + M.itens.length);
+    afirmar(M.perdidas === 1 && M.repetidasNaFila === 1, 'a foto da resposta perdida foi de novo e o servidor a reconheceu: ' + M.perdidas + '/' + M.repetidasNaFila);
+    await esperarTexto(p, 'Em andamento · 2 despesas');
+
+    // Sair no meio e voltar: a foto tirada sem sinal continua no celular depois de recarregar.
+    M.recusarTudo = 'O Financeiro está ocupado.'; await fotografar(p, 1);
+    await esperarTexto(p, 'O Financeiro está ocupado.'); M.recusarTudo = '';
+    afirmar((await naFila(p)).length === 1, 'a recusa passageira não apaga a foto');
+    await p.reload(); await esperarTexto(p, 'Em andamento · 3 despesas');
+    afirmar((await naFila(p)).length === 0 && M.itens.length === 3, 'subiu ao voltar');
+
+    // A foto que o servidor nunca vai aceitar fica à vista até a pessoa tirar, e não vai de novo sozinha.
+    M.recusarFoto = 'Este arquivo não é uma foto.'; await fotografar(p, 1); await esperarTexto(p, 'Não entrou: Este arquivo não é uma foto.');
+    var idas = b.S.pedidos.filter(function (c) { return c.acao === 'reembolsoFoto'; }).length;
+    await p.evaluate(function () { return subirFotos(); });
+    afirmar(b.S.pedidos.filter(function (c) { return c.acao === 'reembolsoFoto'; }).length === idas, 'a recusada não vai de novo');
+    await p.click('[data-acao="bolsoTirarDaFila"]'); await p.waitForFunction(function () { return !document.querySelector('[data-acao="bolsoTirarDaFila"]'); });
+    M.recusarFoto = '';
+
+    // Uma foto por vez, com a pessoa tirando da lista a que estava subindo: ela não volta.
+    b.S.demora = 600; M.recusarTudo = 'Ocupado.'; await fotografar(p, 1); await esperarTexto(p, 'Subindo…');
+    await p.click('[data-acao="bolsoTirarDaFila"]'); await p.waitForFunction(function () { return !B.enviando; });
+    afirmar((await naFila(p)).length === 0, 'o erro da foto tirada não a traz de volta');
+    await b.a.ctx.close();
+  },
+  /* O mesmo celular com duas pessoas: a foto de uma não aparece para a outra, e sobe com a sessão de quem tirou. */
+  T100_financeiro_bolso_a_foto_e_de_quem_tirou: async function () {
+    var b = await abrirOBolso(), p = b.p;
+    await p.evaluate(function () { return FIN_BANCO.gravar('fotos', { id: 'f-de-outra-pessoa', matricula: '77701', blob: new Blob(['x']), mini: '', ordem: 1, estado: 'guardada', erro: '', dia: '', recibo: '', papel: '' }); });
+    await p.reload(); await esperarTexto(p, 'Tire a foto do primeiro comprovante.');
+    await p.evaluate(function () { return subirFotos(); });
+    afirmar(!(await p.$('.fin-linha')), 'a foto de outra pessoa não aparece');
+    afirmar(!b.S.pedidos.some(function (c) { return c.acao === 'reembolsoFoto'; }) && (await naFila(p)).length === 1, 'nem sobe com a sessão desta');
+    await b.a.ctx.close();
+  },
+  T101_financeiro_bolso_recibo_sem_sinal_e_soma_maior: async function () {
+    var b = await abrirOBolso(), p = b.p, M = b.M;
+    await b.a.ctx.setOffline(true); await esperarTexto(p, 'Sem sinal.');
+    await p.click('[data-acao="bolsoNovoRecibo"]'); await esperarTexto(p, 'Comprovantes deste recibo');
+    // Os comprovantes ANTES da foto do recibo: o servidor soltaria o comprovante de um recibo que ele não conhece.
+    await p.evaluate(function () { B.alvo = { recibo: B.R.id }; }); await fotografar(p, 2);
+    await p.evaluate(function () { B.alvo = { recibo: B.R.id, papel: 'recibo' }; }); await fotografar(p, 1);
+    await p.waitForFunction(function () { return document.querySelectorAll('.fin-linha').length === 3; });
+    await p.evaluate(function () { voltar(); }); await esperarTexto(p, '3 fotos guardadas neste celular, falta subir');
+    await b.a.ctx.setOffline(false);
+    for (var i = 0; i < 10 && (await naFila(p)).length; i++) { await p.evaluate(function () { return subirFotos(); }); await p.waitForTimeout(200); }
+    afirmar(M.recibos.length === 1 && M.recibos[0].fotos.length === 1, 'um recibo, com a foto dele: ' + JSON.stringify(M.recibos));
+    afirmar(M.itens.length === 2 && M.itens.every(function (d) { return d.recibo === M.recibos[0].id; }), 'os comprovantes entram dentro do recibo');
+    afirmar(b.S.pedidos.filter(function (c) { return c.acao === 'reembolsoRecibo'; }).length === 1, 'o recibo é criado uma vez');
+
+    // A soma passa do recibo: a tela diz e o envio fica fechado (decisão 241).
+    M.itens.forEach(function (d) { preencher(d, '70,00'); }); M.recibos[0].valor = '120,00'; M.recibos[0].dataDespesa = '2026-12-20';
+    await p.reload(); await esperarTexto(p, 'acertar R$ 20,00 que os comprovantes têm a mais');
+    afirmar(await p.isDisabled('[data-acao="bolsoEnviar"]'), 'soma maior não envia');
+    await p.click('[data-acao="bolsoRecibo"]'); await esperarTexto(p, 'O envio só abre quando a soma não passar do recibo.');
+    // Menor: avisa e deixa.
+    await p.fill('[data-recibo="valor"]', '150,00'); await p.click('[data-acao="bolsoSalvarRecibo"]');
+    await esperarTexto(p, 'recibo de R$ 150,00 · diferença de R$ 10,00');
+    afirmar(!(await p.isDisabled('[data-acao="bolsoEnviar"]')), 'soma menor envia');
+    await p.click('[data-acao="bolsoEnviar"]'); await esperarTexto(p, 'o pedido vai com o valor dos comprovantes');
+    await b.a.ctx.close();
+  },
+  T102_financeiro_bolso_preencher_voltar_e_enviar: async function () {
+    var b = await abrirOBolso({ itens: 2 }), p = b.p, M = b.M;
+    await esperarTexto(p, 'Falta preencher: valor, onde foi e classificação');
+    await esperarTexto(p, 'A mesma foto está nas despesas 1 e 2');
+    await p.click('[data-id="d-1"]'); await esperarTexto(p, 'Dados da despesa');
+    await p.fill('[data-bolso="valor"]', '1.500'); await p.click('[data-acao="bolsoSalvarDespesa"]'); await esperarTexto(p, 'Use vírgula para os centavos');
+    await p.fill('[data-bolso="valor"]', '1.250,5'); await p.fill('[data-bolso="fornecedor"]', 'Posto <b>Exemplo</b>');
+    // A câmera derrubou a página: volta à mesma despesa, com o digitado.
+    await p.reload(); await esperarTexto(p, 'Dados da despesa');
+    afirmar((await p.inputValue('[data-bolso="fornecedor"]')) === 'Posto <b>Exemplo</b>', 'o digitado volta');
+    // O computador mexeu em outro campo enquanto isso: só o que a pessoa tocou vai ao servidor.
+    M.itens[0].descricao = 'escrito no computador';
+    await p.selectOption('[data-bolso="idClassificacao"]', 'CXC001'); await p.click('[data-acao="bolsoSalvarDespesa"]'); await esperarTexto(p, 'Lançar recibo de reembolso');
+    var c = b.S.pedidos.filter(function (x) { return x.acao === 'reembolsoMudar'; })[0];
+    afirmar(c.valor === '1250,50' && !('descricao' in c) && !('dataDespesa' in c), 'vai só o que mexeu: ' + JSON.stringify(c));
+    afirmar(M.itens[0].descricao === 'escrito no computador', 'o do computador fica');
+
+    // Sem sinal, o voltar não joga fora o que foi digitado; o segundo toque sai.
+    await p.click('[data-id="d-2"]'); await esperarTexto(p, 'Dados da despesa'); await p.fill('[data-bolso="valor"]', '10,00');
+    await b.a.ctx.setOffline(true); await p.evaluate(function () { voltar(); }); await esperarTexto(p, 'toque em voltar de novo para sair sem salvar');
+    afirmar((await p.inputValue('[data-bolso="valor"]')) === '10,00', 'o valor continua na tela');
+    await b.a.ctx.setOffline(false); await p.evaluate(function () { B.D.avisou = false; voltar(); }); await esperarTexto(p, 'Lançar recibo de reembolso');
+    afirmar(M.itens[1].valor === '10,00', 'com sinal, o voltar salva');
+
+    // A despesa foi tirada em outra aba.
+    await p.click('[data-id="d-2"]'); await esperarTexto(p, 'Dados da despesa'); await p.fill('[data-bolso="fornecedor"]', 'Mercado');
+    M.itens.splice(1, 1); M.salvoEm++; await p.click('[data-acao="bolsoSalvarDespesa"]'); await esperarTexto(p, 'Esta despesa não está mais na lista.');
+    await p.waitForFunction(function () { return !document.querySelector('[data-id="d-2"]'); });
+
+    // Outra aba mexeu depois que a tela abriu: não envia o que a pessoa não viu.
+    await p.click('[data-acao="bolsoEnviar"]'); await esperarTexto(p, 'Enviar o reembolso?'); await esperarTexto(p, 'Banco Exemplo, conta terminada em 21');
+    M.itens[0].valor = '99,00'; M.salvoEm++;
+    await p.click('[data-acao="bolsoMandar"]'); await esperarTexto(p, 'O reembolso mudou em outra tela.'); await esperarTexto(p, 'R$ 99,00');
+    // A conta mudou (pedido 781): pergunta, e só vai com a confirmação.
+    M.contaMudou = true; await p.click('[data-acao="bolsoEnviar"]'); await p.click('[data-acao="bolsoMandar"]'); await esperarTexto(p, 'A conta deste pedido é diferente');
+    afirmar(M.enviados === 0, 'não enviou antes de confirmar');
+    await p.click('[data-acao="bolsoContaCerta"]'); await esperarTexto(p, 'Reembolso enviado');
+    afirmar(M.enviados === 1, 'enviou uma vez');
+    await b.a.ctx.close();
+  },
+  /* Para os outros o atalho de hoje não muda; e com a tela fechada no servidor a pessoa tem por onde seguir. */
+  T103_financeiro_bolso_so_para_o_administrador_e_tela_fechada: async function () {
+    var x = loginComAna({ modulos: [Object.assign({}, FIN_ADMIN, { perfil: 'COLABORADOR' })] }), a = await abrir(x.L, { servidor: novoServidor() });
+    await entrarCpf(a.page, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(a.page, 'Acesso rápido');
+    afirmar(!(await a.page.$('[data-atalho="reembolso-app"]')) && !!(await a.page.$('[data-atalho="reembolso"]')), 'só o ADMIN vê a tela nova');
+    await a.ctx.close();
+    var b = await abrirOBolso({ fechada: true });
+    await esperarTexto(b.p, 'Esta parte abre pelo Financeiro.');
+    afirmar(!!(await b.p.$('[data-acao="bolsoSistema"]')) && !(await b.p.$('[data-acao="bolsoCamera"]')), 'mostra o caminho, sem câmera');
+    await b.a.ctx.close();
+  },
+  /* A imagem aprovada, com a lista cheia: serve para as capturas de 375 e 1280. */
+  T104_financeiro_bolso_a_tela_aprovada: async function () {
+    var b = await abrirOBolso({ aprovada: true }), p = b.p;
+    await esperarTexto(p, 'Em andamento · 7 despesas'); await esperarTexto(p, 'R$ 309,40'); await esperarTexto(p, 'Alimentação · 20/12');
+    await esperarTexto(p, '3 comprovantes somam R$ 112,00 · recibo de R$ 120,00 · diferença de R$ 8,00'); await esperarTexto(p, 'Faltam 2 despesas para preencher.');
+    for (var larg of [375, 1280]) {
+      await p.setViewportSize({ width: larg, height: 800 });
+      afirmar(await p.evaluate(function () { return document.documentElement.scrollWidth <= window.innerWidth; }), 'sem rolagem para o lado em ' + larg);
+    }
+    var ruins = await p.$$eval('#corpo button', function (l) { return l.filter(function (x) { return x.getBoundingClientRect().height < 44; }).map(function (x) { return x.textContent; }); });
+    afirmar(!ruins.length, 'botão pequeno demais: ' + ruins);
+    if (process.env.CAPTURA) {
+      await capturar(p, 'lista'); await p.click('[data-id="d-4"]'); await esperarTexto(p, 'Dados da despesa'); await capturar(p, 'despesa');
+      await p.evaluate(function () { voltar(); }); await p.click('[data-acao="bolsoRecibo"]'); await esperarTexto(p, 'Comprovantes deste recibo'); await capturar(p, 'recibo');
+      b.M.itens.forEach(function (d) { if (!d.valor) preencher(d, '5,00'); if (!d.idClassificacao) d.idClassificacao = 'CXC001'; }); await p.evaluate(function () { voltar(); return relerLista(); }); await p.click('[data-acao="bolsoEnviar"]'); await esperarTexto(p, 'Enviar o reembolso?'); await capturar(p, 'envio');
+      await p.click('[data-acao="bolsoConta"]'); await capturar(p, 'conta');
+    }
+    await b.a.ctx.close();
   }
 };
 
