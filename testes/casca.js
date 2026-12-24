@@ -3236,7 +3236,7 @@ var TESTES = {
   },
   /* O SQP com todas as perguntas (pedido 715, carta 2453): as oito etapas em 375, sem sinal, até o registro na fila. O que este
      teste segura: o Continuar e o Enviar não passam com pergunta sem resposta, e as `respostas` vão no registro. */
-  T115_seguranca_sqp_completo_as_oito_etapas_sem_sinal: async function () {
+  T121_seguranca_sqp_completo_as_oito_etapas_sem_sinal: async function () {
     var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
     var SN = ['Sim', 'Não'];
     function um(k, sec, extra) { return Object.assign({ k: k, sec: sec, p: 'Pergunta ' + k, tipo: 'um', op: SN }, extra || {}); }
