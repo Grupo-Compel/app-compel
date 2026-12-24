@@ -27,9 +27,9 @@ BLOCOS.forEach(function (b) {
   try { importScripts(b.envia.script); } catch (e) { b.quebrado = 'o envio não carregou: ' + (e && e.message); PROBLEMAS.push(b.id + ': ' + b.quebrado); }
 });
 
-var VERSAO_CASCA = 'app-compel-casca-1.33.2';
+var VERSAO_CASCA = 'app-compel-casca-1.34.0';
 var CACHE_DA_CASCA = VERSAO_CASCA + '-' + (typeof VERSAO_DOS_BLOCOS === 'string' ? VERSAO_DOS_BLOCOS : 'sem-blocos');
-var ARQUIVOS = ['./', './index.html', './app.js', './vendor/html2canvas.min.js', './servicos.js', './casca.js', './config/login.js', './config/modo.js', './notas.json', './manifest.webmanifest', './icone-192.png', './icone-512.png', './icone-maskable-512.png',
+var ARQUIVOS = ['./', './index.html', './app.js', './notificacao.js', './vendor/html2canvas.min.js', './servicos.js', './casca.js', './config/login.js', './config/modo.js', './notas.json', './manifest.webmanifest', './icone-192.png', './icone-512.png', './icone-maskable-512.png',
   './estilo/fontes.css', './estilo/nucleo.css', './estilo/agenda.css',
   './estilo/fontes/barlow-condensed-latin-500-normal.woff2',
   './estilo/fontes/barlow-condensed-latin-600-normal.woff2',
@@ -126,6 +126,27 @@ function textoDaAcordada(r) {
   if (r && r.erro) return 'parou: ' + r.erro + vez;
   return (r ? +r.enviados || 0 : 0) + ' enviado(s)' + vez;
 }
+
+/* A notificação no aparelho (casca 1.34.0): `{ titulo, texto, caminho, modulo? }`, do Núcleo. Todo empurrão mostra
+   alguma coisa, mesmo o que vier quebrado: o navegador exige. */
+self.addEventListener('push', function (e) {
+  var d = {};
+  try { d = e.data.json() || {}; } catch (erro) { }
+  e.waitUntil(self.registration.showNotification(String(d.titulo || 'App Compel'), {
+    body: String(d.texto || 'Há um aviso para você.'), icon: './icone-192.png',
+    data: { modulo: String(d.modulo || ''), caminho: String(d.caminho || '') }
+  }));
+});
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  var d = e.notification.data || {}, raiz = self.registration.scope;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (cs) {
+    // Só a tela da casca sabe abrir o destino; a de um bloco fica como está.
+    var casca = cs.filter(function (c) { var u = c.url.split('#')[0].split('?')[0]; return u === raiz || u === raiz + 'index.html'; })[0];
+    if (casca) { casca.postMessage({ aviso: d }); return casca.focus(); }
+    return self.clients.openWindow(raiz + 'index.html#aviso=' + encodeURIComponent(JSON.stringify(d)));
+  }));
+});
 
 self.addEventListener('sync', function (e) {
   var b = BLOCOS.filter(function (x) { return x.envia && x.envia.etiqueta === e.tag; })[0];

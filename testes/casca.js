@@ -138,6 +138,9 @@ function novoLogin() {
     L.pedidos.push(corpo);
     if (L.fora) return { respondeu: false };
     var p = corpo.cpf ? L.pessoas[corpo.cpf] : L.pessoas[L.sessoes[corpo.sessao]];
+    // A notificação no aparelho (pedidos 370 e 753): `L.push` liga, como a chave do login.
+    if (L.push && corpo.acao === 'chaveDaNotificacao') return { ok: true, chavePublica: 'BAECAwQFBgcICQ' };
+    if (L.push && (corpo.acao === 'inscreverNotificacao' || corpo.acao === 'cancelarNotificacao')) return { ok: true };
     switch (corpo.acao) {
       case 'entrar':
         if (!p) return corpo.sessao ? { ok: false, pedirCpf: true, erro: 'Entre com o CPF.' } : { ok: false, erro: 'CPF ou senha não conferem.' };
@@ -271,7 +274,8 @@ var navegador, site, base;
 async function abrir(L, op) {
   op = op || {};
   var ctx = await navegador.newContext({ viewport: { width: op.largura || 390, height: 800 }, timezoneId: op.fuso || 'America/Sao_Paulo', locale: 'pt-BR',
-    serviceWorkers: op.comServiceWorker ? 'allow' : 'block', isMobile: true, hasTouch: true });
+    serviceWorkers: op.comServiceWorker ? 'allow' : 'block', isMobile: true, hasTouch: true, userAgent: op.ua });
+  if (op.antes) await op.antes(ctx);
   if (L) {
     await ctx.route('**/config/login.js', function (r) { r.fulfill({ contentType: 'text/javascript', body: "var ENDERECO_DO_LOGIN = '" + LOGIN + "';" }); });
     // O modo da Operação (config/modo.js): o teste troca a palavra sem mexer no arquivo do repositório.
@@ -1207,6 +1211,26 @@ var TESTES = {
     await esperarTexto(a.page, 'precisa de sinal');
     await a.ctx.close();
   },
+  /* 24/12/2026: tirar os dados avisa do que falta enviar e pede a cada bloco que apague o que é da pessoa. */
+  T113_tirar_dados_avisa_o_que_falta_e_limpa_nos_blocos: async function () {
+    var x = loginComAna(), a = await abrir(x.L), p = a.page, frases = [], aceitar = false;
+    await entrarCpf(p, x.cpf, 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
+    await p.waitForFunction(function () { return !!CASCA_ENVIOS.exemplo; });
+    await p.evaluate(function () {
+      window.__esquecidos = [];
+      CASCA_ENVIOS.exemplo.pendentes = function () { return Promise.resolve(2); };
+      CASCA_ENVIOS.exemplo.esquecer = function (m) { window.__esquecidos.push(m); return Promise.resolve(); };
+    });
+    p.on('dialog', function (d) { frases.push(d.message()); if (aceitar) d.accept(); else d.dismiss(); });
+    await p.click('[data-aba="perfil"]'); await p.click('[data-acao="esquecer"]');
+    await p.waitForTimeout(500);
+    afirmar(/Há 2 lançamentos por enviar/.test(frases[0] || ''), 'devia avisar o que falta enviar: ' + JSON.stringify(frases));
+    afirmar((await p.evaluate(function () { return window.__esquecidos.length; })) === 0 && (await oQueEstaGuardado(p)).indexOf('Ana') >= 0, 'quem desiste não perde nada');
+    aceitar = true; await p.click('[data-acao="esquecer"]');
+    await esperarTexto(p, 'Seus dados saíram deste celular');
+    afirmar(JSON.stringify(await p.evaluate(function () { return window.__esquecidos; })) === '["99901"]', 'o bloco recebe a matrícula de quem saiu');
+    await a.ctx.close();
+  },
   /* Os avisos da pessoa (cartas nº 18 e 19 com o Núcleo, 25/10/2026): só aparecem quando o login os manda, o "lido"
      só onde vier marcavel, e o aviso marcado sai da tela. Sem o campo, nada muda e o "!" não aparece. */
   T40_os_avisos_da_pessoa_e_o_marcar_como_lido: async function () {
@@ -1896,8 +1920,11 @@ var TESTES = {
     var reg = await p.evaluate(function () { return cascaLer('descartes'); });
     afirmar(reg && reg.length === 1, 'um descarte, um registro (' + JSON.stringify(reg) + ')');
     // 5. "Tirar meus dados deste celular" leva o registro junto.
+    // Há o que enviar: a casca avisa antes (24/12/2026), e aqui a pessoa confirma.
+    var aviso = ''; p.once('dialog', function (d) { aviso = d.message(); d.accept(); });
     await p.evaluate(function () { return esquecerNesteCelular(); });
     await p.waitForTimeout(300);
+    afirmar(/por enviar/.test(aviso), 'com lançamento parado, devia avisar antes de tirar os dados: ' + aviso);
     afirmar(((await p.evaluate(function () { return cascaLer('descartes'); })) || []).length === 0, 'tirar os dados do celular devia limpar o registro dos descartes');
     await a.ctx.close();
   },
@@ -3396,6 +3423,101 @@ var TESTES = {
      Núcleo; trocada no app em 22/10/2026) ainda pinta com o #ED1C24 o .aviso.erro, o .link-texto e o
      .btn.secundario, entre outros: a mudança é visual e espera o Dalton (revisão diária de 21/10). Medido em
      22/10/2026: falha nos mesmos sete lugares da cópia de 18/10. */
+/* ---------- a notificação no aparelho ---------- */
+/* O navegador sem tela não inscreve em serviço de push: o teste imita o service worker e a permissão. O que ficou
+   "inscrito" mora no sessionStorage, para sobreviver a um recarregamento. */
+function aparelhoComPush(permissao, instalado) {
+  return function (ctx) {
+    return ctx.addInitScript(function (cfg) {
+      var sub = function () { return { endpoint: 'https://push.teste.invalid/abc', toJSON: function () { return { endpoint: 'https://push.teste.invalid/abc', keys: {} }; }, unsubscribe: function () { sessionStorage.removeItem('sub'); return Promise.resolve(true); } }; };
+      var reg = { pushManager: { getSubscription: function () { return Promise.resolve(sessionStorage.getItem('sub') ? sub() : null); }, subscribe: function () { sessionStorage.setItem('sub', '1'); return Promise.resolve(sub()); } } };
+      var sw = { register: function () { return Promise.resolve(reg); }, getRegistration: function () { return Promise.resolve(reg); }, ready: Promise.resolve(reg), addEventListener: function () { }, controller: null };
+      Object.defineProperty(navigator, 'serviceWorker', { get: function () { return sw; } });
+      var N = function () { }; N.permission = sessionStorage.getItem('perm') || 'default';
+      N.requestPermission = function () { N.permission = cfg.permissao; sessionStorage.setItem('perm', N.permission); return Promise.resolve(N.permission); };
+      window.Notification = N; window.PushManager = function () { };
+      if (cfg.instalado) Object.defineProperty(navigator, 'standalone', { get: function () { return true; } });
+    }, { permissao: permissao, instalado: !!instalado });
+  };
+}
+async function entrarComAviso(op, dados) {
+  var L = novoLogin(); L.push = op.push !== false; op.largura = 375;
+  var cpf = L.criar('Maria Inventada', Object.assign({ senha: 'segredo123', modulos: [] }, dados));
+  var a = await abrir(L, op);
+  await entrarCpf(a.page, cpf, 'segredo123');
+  await a.page.waitForSelector('.n-saudacao');
+  return { L: L, a: a, cpf: cpf };
+}
+function pedidosDe(L, acao) { return L.pedidos.filter(function (p) { return p.acao === acao; }); }
+async function capturaDe(page, nome) { if (process.env.CAPTURAS) await page.screenshot({ path: path.join(process.env.CAPTURAS, nome + '.png') }); }
+TESTES.T106_notificacao_desligada_no_login_nao_convida = async function () {
+  var x = await entrarComAviso({ push: false, antes: aparelhoComPush('granted') });
+  await x.a.page.waitForFunction(function () { return NOTIF.de !== null; });
+  afirmar(await x.a.page.locator('#cartaoNotificacao').count() === 0, 'esperava ' + 0);
+  await x.a.ctx.close();
+};
+TESTES.T107_ativar_inscreve_o_aparelho_e_sair_cancela = async function () {
+  var x = await entrarComAviso({ antes: aparelhoComPush('granted') }), page = x.a.page;
+  await page.waitForSelector('#cartaoNotificacao');
+  await capturaDe(page, 'convite-375');
+  await page.click('[data-acao="ativarNotificacoes"]');
+  await page.waitForSelector('#cartaoNotificacao', { state: 'detached' });
+  afirmar(pedidosDe(x.L, 'inscreverNotificacao')[0].inscricao.endpoint === 'https://push.teste.invalid/abc', 'esperava ' + 'https://push.teste.invalid/abc');
+  await page.click('#abas [data-aba="perfil"]').catch(function () { });
+  await page.evaluate(function () { return sair(); });
+  for (var i = 0; i < 50 && !pedidosDe(x.L, 'cancelarNotificacao').length; i++) await page.waitForTimeout(100);
+  afirmar(pedidosDe(x.L, 'cancelarNotificacao')[0].endpoint === 'https://push.teste.invalid/abc', 'esperava ' + 'https://push.teste.invalid/abc');
+  await x.a.ctx.close();
+};
+TESTES.T108_agora_nao_volta_depois_de_uma_semana = async function () {
+  var x = await entrarComAviso({ antes: aparelhoComPush('granted') }), page = x.a.page;
+  await page.waitForSelector('#cartaoNotificacao');
+  await page.click('[data-acao="adiarConvite"]');
+  afirmar(await page.locator('#cartaoNotificacao').count() === 0, 'esperava ' + 0);
+  await page.evaluate(function () { irPara('avisos'); });
+  await page.waitForSelector('#cartaoNotificacao');
+  afirmar((await page.textContent('#cartaoNotificacao')).indexOf('Notificações desligadas') >= 0, 'não conferiu');
+  await capturaDe(page, 'avisos-desligadas-375');
+  // Oito dias depois do "Agora não", o convite está no Início de novo.
+  await page.evaluate(function () { Object.keys(NOTIF.guardado.adiado).forEach(function (k) { NOTIF.guardado.adiado[k] -= 8 * 86400000; }); return gravarNotif().then(function () { irPara('inicio'); }); });
+  await page.waitForSelector('#cartaoNotificacao');
+  await x.a.ctx.close();
+};
+TESTES.T109_permissao_negada_explica_como_ligar = async function () {
+  var x = await entrarComAviso({ antes: aparelhoComPush('denied') }), page = x.a.page;
+  await page.waitForSelector('#cartaoNotificacao');
+  await page.click('[data-acao="ativarNotificacoes"]');
+  await page.waitForFunction(function () { var c = document.getElementById('cartaoNotificacao'); return c && c.textContent.indexOf('bloqueadas') >= 0; });
+  await capturaDe(page, 'bloqueadas-375');
+  afirmar(pedidosDe(x.L, 'inscreverNotificacao').length === 0, 'esperava ' + 0);
+  await x.a.ctx.close();
+};
+TESTES.T110_sem_o_app_instalado_mostra_como_instalar = async function () {
+  var casos = [['iphone', 'No iPhone, um passo antes', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'],
+    ['android', 'Instale o App no celular', 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36']];
+  for (var c of casos) {
+    var x = await entrarComAviso({ ua: c[2], antes: aparelhoComPush('granted') });
+    await x.a.page.waitForSelector('#cartaoNotificacao');
+    afirmar((await x.a.page.textContent('#cartaoNotificacao')).indexOf(c[1]) >= 0, 'não conferiu');
+    afirmar(await x.a.page.locator('[data-acao="ativarNotificacoes"]').count() === 0, 'esperava ' + 0);
+    await capturaDe(x.a.page, c[0] + '-375');
+    await x.a.ctx.close();
+  }
+};
+TESTES.T111_tocar_na_notificacao_abre_o_modulo_ou_os_avisos = async function () {
+  var mods = [{ modulo: 'MEUDP', nome: 'Meu DP', url: 'https://modulo.teste.invalid/meudp/entrar' }];
+  var x = await entrarComAviso({ antes: aparelhoComPush('granted') }, { modulos: mods }), page = x.a.page;
+  await page.evaluate(function () { receberAviso({ modulo: '', caminho: '' }); });
+  await page.waitForFunction(function () { return E.tela === 'avisos'; });
+  await page.evaluate(function () { receberAviso({ modulo: 'MEUDP', caminho: '//outro.teste.invalid/x' }); });
+  afirmar(page.url().indexOf('outro.teste.invalid') < 0, 'não conferiu');
+  await x.a.ctx.close();
+  x = await entrarComAviso({ antes: aparelhoComPush('granted') }, { modulos: mods }); page = x.a.page;
+  await page.evaluate(function () { receberAviso({ modulo: 'MEUDP', caminho: '/meudp/ferias' }); });
+  await page.waitForURL(/modulo\.teste\.invalid\/meudp\/ferias#t=tok-/);
+  await x.a.ctx.close();
+};
+
 var ESPERANDO = { T19_nenhum_texto_no_vermelho_da_marca: 'o texto vermelho da folha do Núcleo em --vermelho-forte' };
 
 (async function () {

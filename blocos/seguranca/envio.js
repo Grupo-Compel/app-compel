@@ -92,6 +92,8 @@ function segSoOMeuProblema(pacote, mat) {
   var c = {}; Object.keys(pacote).forEach(function (k) { c[k] = pacote[k]; });
   delete c.problemasDeEpi;
   Object.keys(pacote.problemasDeEpi).forEach(function (k) { if (mat && segMat(k) === segMat(mat)) { c.problemasDeEpi = {}; c.problemasDeEpi[k] = pacote.problemasDeEpi[k]; } });
+  // Saiu a lista de alguém: este pacote já não é o inteiro de ninguém, e o próximo pedido tem de trazê-lo de novo (carta 2447).
+  if (Object.keys(pacote.problemasDeEpi).some(function (k) { return !(c.problemasDeEpi && c.problemasDeEpi[k]); })) c.problemasDe = '';
   return c;
 }
 /* O último checklist da própria pessoa antes de hoje, até 4 dias atrás: o do servidor (pacote) ou o deste aparelho, o
@@ -137,9 +139,13 @@ function segAtualizarPacote(ctx) {
         var atual = v[0];
         /* No máximo a cada 10 minutos: cada envio pedia o pacote, e cada pedido custa ao servidor a leitura do catálogo
            e da tabela de funções (revisão de 23/10/2026). Sem pacote, pede sempre. */
-        if (atual && v[1] && Date.now() - new Date(v[1]).getTime() < SEG_PACOTE_MINUTOS * 60000) return null;
-        return ctx.postar({ acao: 'pacote', sessao: sessao, versaoQueTenho: atual && atual.versao || '' }).then(function (p) {
-          if (p && p.ok && !p.igual) return segGravarConfig('pacote', segSoOMeuProblema(p, mat)).then(function () { return segGravarConfig('pacoteEm', new Date().toISOString()); });
+        var meu = !!atual && atual.problemasDe === mat;
+        if (meu && v[1] && Date.now() - new Date(v[1]).getTime() < SEG_PACOTE_MINUTOS * 60000) return null;
+        return ctx.postar({ acao: 'pacote', sessao: sessao, versaoQueTenho: meu && atual.versao || '' }).then(function (p) {
+          if (p && p.ok && !p.igual) {
+            var q = Object.assign({}, segSoOMeuProblema(p, mat), { problemasDe: mat });
+            return segGravarConfig('pacote', q).then(function () { return segGravarConfig('pacoteEm', new Date().toISOString()); });
+          }
           if (p && p.ok && p.igual) return segGravarConfig('pacoteEm', new Date().toISOString());
           return null;
         });
