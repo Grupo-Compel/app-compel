@@ -394,7 +394,7 @@ function esqueciSenha() {
 
 /* Sair: a próxima pessoa entra. O que esta pessoa deixou guardado (o verificador, a sessão) continua, para ela entrar
    sem sinal amanhã e para a fila dos blocos subir com a sessão dela (FRONTEIRA §2.1). */
-function sair() { desligarNotificacao(false); E.atual = null; E.escolhida = null; E.erro = ''; E.ok = ''; E.avisos = null; E.relato = null; return gravarAtual().then(function () { irPara('entrar'); }); }
+function sair() { desligarNotificacao(false); E.atual = null; E.escolhida = null; E.erro = ''; E.ok = ''; E.avisos = null; E.relato = null; E.relatoGuardado = null; return gravarAtual().then(function () { irPara('entrar'); }); }
 /* Tirar a pessoa deste celular: o verificador e a sessão saem. Não desliga nada no Núcleo (a sessão vence sozinha em
    30 dias sem contato, ou é cortada pelo administrador). */
 function esquecerNesteCelular() {
@@ -927,7 +927,10 @@ function tirarRetrato() {
   return Promise.race([captura, demora]).catch(function (e) { return { motivo: String((e && e.message) || e).slice(0, 80) }; });
 }
 function abrirRelato(de, retrato) {
-  E.relato = { texto: '', foto: '', de: de, tipo: 'ERRO', chave: novaChaveDeRelato(), retrato: retrato.foto || null, semRetrato: retrato.motivo || '' };
+  // O que a pessoa escreveu e não enviou volta (25/12/2026): o voltar do celular sai da tela sem perguntar. Só para ela mesma.
+  var g = E.relatoGuardado, a = g && E.atual && g.dono === E.atual.chave ? g.relato : {};
+  E.relato = { texto: a.texto || '', foto: a.foto || '', de: de, tipo: a.tipo || 'ERRO', chave: novaChaveDeRelato(), retrato: retrato.foto || null, semRetrato: retrato.motivo || '' };
+  E.relatoGuardado = E.atual && { dono: E.atual.chave, relato: E.relato };
   irPara('relato');
 }
 function irRelato() {
@@ -979,7 +982,7 @@ function enviarRelato(soAImagem) {
     if (x && x.entrarDeNovo) return exigirEntrada(false, senhaMudou(x.erro));
     if (!x || x.ok !== true) return mostrarErro((x && x.erro) || 'O login não recebeu o relato. Tente de novo.');
     var de = TELAS_DE_DENTRO.indexOf(r.de) >= 0 && r.de !== 'relato' ? r.de : 'inicio';
-    E.relato = null;
+    E.relato = null; E.relatoGuardado = null;
     irPara(de, TIPOS_DE_RELATO[tipo].feito + (x.id ? ' (nº ' + x.id + ')' : '') + (tipo === 'SUGESTAO' ? '. Quando for avaliada' : '. Quando for corrigido') + ', o aviso aparece em Avisos.');
   }, function () {
     /* COM SINAL, A RESPOSTA QUE NÃO VOLTA NÃO QUER DIZER QUE O RELATO NÃO FOI (achado em 27/10/2026, pela pergunta da
@@ -1307,7 +1310,10 @@ function buscarRetidos(forcar) {
   if (!R) R = E.retidos = { chave: E.atual.chave, itens: null, texto: '' };
   if (R.buscando || (!forcar && R.quando && Date.now() - R.quando < RETIDOS_VALE_MS)) return;
   R.buscando = true;
+  var versao = R.versao || 0;
   pedirAosRetidos({ acao: 'retidos' }).then(function (r) {
+    // Pedida antes de uma decisão: pode trazer o veículo que acabou de sair. A busca de depois é que vale.
+    if ((R.versao || 0) !== versao) return;
     R.buscando = false;
     if (E.retidos !== R || retidosDaPessoa() !== R) return;
     if (r && r.ok === true && Array.isArray(r.itens)) {
@@ -1319,7 +1325,7 @@ function buscarRetidos(forcar) {
       R.erro = (r && r.erro) || 'Não consegui buscar os veículos retidos.';
     }
     if (telaLogada() && E.tela !== 'relato' && E.tela !== 'agenda' && E.tela !== 'retido') desenhar();
-  }, function () { R.buscando = false; });
+  }, function () { if ((R.versao || 0) === versao) R.buscando = false; });
 }
 function diaEHora(iso) {
   var d = new Date(iso); if (isNaN(d.getTime())) return '';
@@ -1404,6 +1410,7 @@ function decidirRetido(liberar) {
       R.quando = 0;
       return mostrarErro(r && (r.semRede || r.servidorFora) ? 'Sem resposta do sistema. Volte à lista para conferir antes de tentar de novo.' : (r && r.erro) || 'O sistema não registrou.');
     }
+    R.versao = (R.versao || 0) + 1; R.buscando = false;
     if (liberar) R.itens = R.itens.filter(function (i) { return i.id !== x.id; });
     R.caso = null;
     irPara('retidos', liberar ? 'Veículo ' + x.placa + ' liberado.' : 'Registrado: o veículo ' + x.placa + ' continua retido.');

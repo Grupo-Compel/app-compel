@@ -539,7 +539,10 @@ function cascaVigiarSaida(id) {
     var c = document.getElementById('corpo');
     if (!c || !c.querySelector('input:not([type=file]):not([type=hidden]),textarea,[data-acao^="salvar"],[data-acao="etapaSeguir"]')) return false;
     // Da segunda etapa em diante (a revisão não tem campo nenhum) já há coisa preenchida.
-    if (c.querySelector('[data-acao="etapaVoltar"],input[type=checkbox]:checked,input[type=radio]:checked,.chip.ativo')) return true;
+    if (c.querySelector('[data-acao="etapaVoltar"],input[type=checkbox]:checked,input[type=radio]:checked,.chip.ativo,[aria-pressed="true"]')) return true;
+    // Lista escolhida e foto anexada também (carta 2627): só a lista que começa vazia, para a que já vem marcada não contar.
+    if (c.querySelector('img[src^="data:"],img[src^="blob:"]') || [].some.call(c.querySelectorAll('button'), function (b) { return b.textContent.indexOf('Foto tirada') >= 0; })) return true;
+    if ([].some.call(c.querySelectorAll('select'), function (s) { return s.options.length && s.options[0].value === '' && s.value !== ''; })) return true;
     return [].some.call(c.querySelectorAll('input:not([type=file]):not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=date]):not([type=time]),textarea'), function (e) { return e.value.trim() !== ''; });
   }
   function degrau() { try { if (!(history.state && history.state.saida)) history.pushState({ saida: true }, ''); } catch (e) { /* vigia: sem histórico, o voltar sai direto, como antes */ } }
