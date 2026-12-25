@@ -1089,7 +1089,7 @@ function telaBlitz() {
    é a ABERTA cujo limite já passou. A correção que este celular registrou e ainda não voltou no pacote aparece como
    "enviada por você", para ninguém registrar duas vezes. */
 var IRR_PENDENTE = ['vencida', 'hoje', 'prazo', 'om'];
-var IRR_ROTULO = { vencida: 'Vencida', hoje: 'Vence hoje', prazo: 'No prazo', om: 'Esperando a OM', enviada: 'Enviada por você', corrigida: 'Corrigida · falta conferir', verificada: 'Corrigida e conferida', vale: 'Fechada com vale' };
+var IRR_ROTULO = { vencida: 'Vencida', hoje: 'Vence hoje', prazo: 'No prazo', om: 'Esperando a OM', enviada: 'Enviada por você', corrigida: 'Corrigida · falta conferir', verificada: 'Corrigida e conferida', vale: 'Com a área para decidir' };
 var IRR_GRAU = { ouro: 'Regra de Ouro', grave: 'Grave', moderado: 'Moderado', leve: 'Leve', sesmt: 'A classificar' };
 function listaDeIrregularidades() { return (S.pacote && S.pacote.irregularidades) || []; }
 function correcaoDoCelular(id) { return (S.registros || []).filter(function (r) { return r.tipo === 'correcao' && r.correcao && r.correcao.idIrregularidade === id && r.estado !== 'recusado'; })[0]; }
