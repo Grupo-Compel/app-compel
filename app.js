@@ -948,12 +948,19 @@ function anexarPrint(arquivo) {
     return new Promise(function (ok, falha) { var fr = new FileReader(); fr.onload = function () { ok(fr.result); }; fr.onerror = falha; fr.readAsDataURL(r.blob); });
   }).then(function (url) { E.ocupado = false; if (E.relato) E.relato.foto = url; desenhar(); }, function () { mostrarErro('Não consegui ler esse print. Tente outra imagem.'); });
 }
-function enviarRelato() {
+/* Com imagem (a foto da tela ou um print) o texto é opcional (25/12/2026): o Núcleo grava "Só a imagem". */
+var FRASE_FALTA_NO_RELATO = 'Escreva pelo menos uma frase ou anexe um print para enviar.';
+function faltaNoRelato(r) { return !r.foto && !r.retrato && String(r.texto || '').trim().length < RELATO_MINIMO; }
+var PERGUNTA_SO_A_IMAGEM = 'Enviar só com a imagem da tela?';
+function enviarRelato(soAImagem) {
   var p = pessoaAtual(), r = E.relato;
   if (!p || !p.sessao || !r) return;
   if (!comSinal()) return mostrarErro('Sem sinal: o relato precisa de sinal para ir.');
   var texto = String(r.texto || '').trim();
-  if (texto.length < RELATO_MINIMO) return mostrarErro('Escreva pelo menos uma frase para enviar.');
+  if (faltaNoRelato(r)) return mostrarErro(FRASE_FALTA_NO_RELATO);
+  /* Sem texto, o primeiro Enviar pergunta: ninguém abre chamado vazio por engano. */
+  if (texto.length < RELATO_MINIMO && soAImagem !== true) { r.perguntando = true; return desenhar(); }
+  r.perguntando = false;
   E.ocupado = true; desenhar();
   var tipo = tipoDoRelato(r);
   if (!r.chave) r.chave = novaChaveDeRelato();
@@ -1270,7 +1277,7 @@ function avisosPessoaisHtml() {
   }).join('') + '</div>';
 }
 function telaRelato() {
-  var r = E.relato || (E.relato = { texto: '', foto: '', de: 'inicio', tipo: 'ERRO' }), falta = String(r.texto).trim().length < RELATO_MINIMO;
+  var r = E.relato || (E.relato = { texto: '', foto: '', de: 'inicio', tipo: 'ERRO' }), falta = faltaNoRelato(r);
   var tipo = tipoDoRelato(r), T = TIPOS_DE_RELATO[tipo];
   // Dois botões grandes, e não uma lista: é um toque com luva, e as duas escolhas ficam à vista ao mesmo tempo.
   var seletor = '<div class="app-tipos" role="group" aria-label="Erro ou sugestão">' + ['ERRO', 'SUGESTAO'].map(function (k) {
@@ -1283,8 +1290,11 @@ function telaRelato() {
     (r.retrato ? '<div class="ajuda" id="retratoVai">A foto da tela em que você estava vai junto.</div>' : '') +
     '<div class="campo"><label>Outro print (se quiser)</label>' + (r.foto ? '<p class="app-print" id="printAnexado">Print anexado ✓ <button type="button" class="link-texto" data-acao="tirarPrint">tirar</button></p>'
       : '<button type="button" class="btn fantasma auto" data-acao="anexarPrint"' + (E.ocupado ? ' disabled' : '') + '>Anexar um print</button>') + '</div>' +
-    botao('enviarRelato', E.ocupado ? 'Enviando…' : T.enviar, E.ocupado, false, E.ocupado || falta || !comSinal()) +
-    '<p class="ajuda' + (falta ? '' : ' oculto') + '" id="relatoFalta">Escreva pelo menos uma frase para enviar.</p>' +
+    (r.foto || r.retrato ? '<div class="ajuda">Com a imagem, escrever é opcional.</div>' : '') +
+    (r.perguntando ? '<div class="aviso atencao" id="relatoSoImagem" role="alert">' + PERGUNTA_SO_A_IMAGEM + '</div>' +
+      botao('relatoSoImagem', 'Enviar', E.ocupado, false, E.ocupado || !comSinal()) + botao('relatoEscrever', 'Escrever antes', false, true)
+      : botao('enviarRelato', E.ocupado ? 'Enviando…' : T.enviar, E.ocupado, false, E.ocupado || falta || !comSinal())) +
+    '<p class="ajuda' + (falta ? '' : ' oculto') + '" id="relatoFalta">' + FRASE_FALTA_NO_RELATO + '</p>' +
     botao('voltarDoRelato', 'Voltar', false, true) + '</div>';
   return '<div class="conteudo">' + h + '</div>';
 }
@@ -1793,6 +1803,8 @@ document.addEventListener('click', function (ev) {
   if (a === 'anexarPrint') { var i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = function () { anexarPrint(i.files && i.files[0]); }; return i.click(); }
   if (a === 'tirarPrint') { if (E.relato) E.relato.foto = ''; return desenhar(); }
   if (a === 'enviarRelato') return enviarRelato();
+  if (a === 'relatoSoImagem') return enviarRelato(true);
+  if (a === 'relatoEscrever') { E.relato.perguntando = false; desenhar(); var cx = $('relatoTexto'); if (cx) cx.focus(); return; }
   if (a === 'tipoRelato') { if (E.relato && !E.ocupado) E.relato.tipo = b.dataset.tipo === 'SUGESTAO' ? 'SUGESTAO' : 'ERRO'; return desenhar(); }
   if (a === 'ativarNotificacoes') return ativarNotificacoes();
   if (a === 'adiarConvite') return adiarConvite();
@@ -1815,7 +1827,7 @@ document.addEventListener('input', function (ev) {
   /* O texto do relato não redesenha a tela (o cursor sairia do campo): só o botão e a frase do que falta mudam. */
   if (ev.target && ev.target.id === 'relatoTexto' && E.relato) {
     E.relato.texto = ev.target.value;
-    var falta = ev.target.value.trim().length < RELATO_MINIMO, b = document.querySelector('[data-acao="enviarRelato"]'), m = $('relatoFalta');
+    var falta = faltaNoRelato(E.relato), b = document.querySelector('[data-acao="enviarRelato"]'), m = $('relatoFalta');
     if (b) b.disabled = falta || !comSinal() || E.ocupado;
     if (m) m.classList.toggle('oculto', !falta);
   }

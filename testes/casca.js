@@ -1517,11 +1517,21 @@ var TESTES = {
     await p.click('[data-aba="perfil"]'); await esperarTexto(p, 'Matrícula');
     await p.click('#botaoRelato'); await p.waitForSelector('#relatoTexto');
     afirmar((await texto(p, '#codigo')) === 'APP-10', 'o código da tela do relato');
-    afirmar(await p.isDisabled('[data-acao="enviarRelato"]'), 'sem texto, o envio devia estar apagado');
+    afirmar(!(await p.isDisabled('[data-acao="enviarRelato"]')), 'com a foto da tela, o envio devia estar aceso mesmo sem texto');
+    // sem texto, o primeiro Enviar pergunta e não manda nada; "Escrever antes" volta ao formulário
+    await p.click('[data-acao="enviarRelato"]');
+    await esperarTexto(p, 'Enviar só com a imagem da tela?');
+    afirmar(!x.L.pedidos.some(function (q) { return q.acao === 'enviarRelato'; }), 'a pergunta não pode mandar nada');
+    await p.click('[data-acao="relatoEscrever"]');
+    await p.waitForSelector('[data-acao="enviarRelato"]');
+    // sem a foto da tela e sem print, volta a valer a frase mínima
+    await p.evaluate(function () { window.retratoGuardado = E.relato.retrato; E.relato.retrato = null; desenhar(); });
+    afirmar(await p.isDisabled('[data-acao="enviarRelato"]'), 'sem texto e sem imagem, o envio devia estar apagado');
+    await p.evaluate(function () { E.relato.retrato = window.retratoGuardado; desenhar(); });
     afirmar((await p.getAttribute('[data-tipo="ERRO"]', 'aria-pressed')) === 'true' && (await p.getAttribute('[data-tipo="SUGESTAO"]', 'aria-pressed')) === 'false',
       '"Deu erro" devia nascer marcado');
     await p.fill('#relatoTexto', 'curto');
-    afirmar(await p.isDisabled('[data-acao="enviarRelato"]'), 'com menos de uma frase, o envio devia continuar apagado');
+    afirmar(!(await p.isDisabled('[data-acao="enviarRelato"]')), 'com a imagem, texto curto não apaga o envio');
     await p.fill('#relatoTexto', 'O cartão da Segurança não abriu.');
     afirmar(!(await p.isDisabled('[data-acao="enviarRelato"]')), 'com uma frase, o envio devia acender');
     var escolha = p.waitForEvent('filechooser');
