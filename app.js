@@ -757,8 +757,12 @@ function enviarOQueEspera(motivo) {
     }));
   });
 }
-/* Quem tirou os dados e passou do prazo: a tela de entrada avisa que ficou lançamento, sem dizer de quem. */
-function saidaVencida() { return Object.keys(E.saida || {}).some(function (m) { return E.saida[m].vencida; }); }
+/* Quem tirou os dados e passou do prazo: a tela de entrada avisa que ficou lançamento, sem dizer de quem. Sete dias depois o
+   aviso sai, para não ficar para sempre na frente de outras pessoas (carta 2455 L2; Linha, 24/12/2026). O lançamento fica. */
+var DIAS_DO_AVISO_DA_SAIDA = 7;
+function saidaVencida() {
+  return Object.keys(E.saida || {}).some(function (m) { return E.saida[m].vencida && Date.now() - E.saida[m].ate < DIAS_DO_AVISO_DA_SAIDA * 864e5; });
+}
 function lerSaidas() {
   return cascaConcluirSaidas().then(function (s) {
     var antes = saidaVencida(); E.saida = s;

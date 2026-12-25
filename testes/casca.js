@@ -1309,6 +1309,27 @@ var TESTES = {
     afirmar((await oQueEstaGuardado(p)).indexOf('Ana') >= 0, 'quem desiste não perde nada');
     await a.ctx.close();
   },
+  /* Carta 2455 L2: o aviso de lançamento parado fica sete dias depois do prazo, e não para sempre. */
+  T122_o_aviso_da_saida_vencida_sai_depois_de_sete_dias: async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;
+    S.responder = function (c) { return c.acao === 'sessaoDoNucleo' ? { ok: true, sessao: 'ss-ana', valeAte: new Date(Date.now() + 36e5).toISOString(), perfil: 'COLABORADOR' } : { ok: c.acao !== 'registro' }; };
+    // Um lançamento parado na fila: sem ele a saída se dá por concluída e a marca sai na hora.
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await p.goto(base + '/blocos/seguranca/index.html'); await p.waitForFunction(function () { return typeof S !== 'undefined' && !!S.pacote; }, null, { timeout: 15000 });
+    await p.evaluate(function () { return SEG_BANCO.gravar('registros', { id: 'parado', estado: 'guardado', guardadoEm: new Date().toISOString(), tipo: 'epi', carimbo: { feitoPor: { matricula: '99901' } }, itens: [] }); });
+    await p.goto(base + '/index.html'); await p.waitForFunction(function () { return !!CASCA_ENVIOS.seguranca; });
+    await p.click('[data-aba="perfil"]'); await p.click('[data-acao="sair"]');
+    async function comPrazoHa(dias) {
+      await p.evaluate(function (d) { return cascaGravar('saida', { '99901': { ate: Date.now() - d * 864e5, vencida: true } }); }, dias);
+      await p.reload(); await p.waitForSelector('#corpo .cartao'); await p.waitForTimeout(800);
+      return !!(await p.$('#avisoSaida'));
+    }
+    afirmar(await comPrazoHa(6), 'no sexto dia o aviso ainda aparece');
+    afirmar(!(await comPrazoHa(8)), 'no oitavo dia o aviso saiu');
+    afirmar(await p.evaluate(function () { return cascaLer('saida').then(function (s) { return !!s['99901']; }); }), 'a marca do que ficou continua guardada');
+    await a.ctx.close();
+  },
   /* Carta 2455 L1: as três proteções da saída. Com um bloco que não sabe contar, a sessão de envio fica (na hora de tirar
      os dados e depois); e os atalhos e números de quem saiu vão embora, sem tocar nos do colega. */
   T123_saida_sem_saber_contar_guarda_a_sessao_e_limpa_o_inicio: async function () {
