@@ -3823,6 +3823,156 @@ TESTES.T120_toque_na_notificacao_no_service_worker = async function () {
   await tocar({ modulo: 'MEUDP', caminho: '/meudp/ferias' });
   afirmar(abertas.length === 1 && mensagens.join() === '/meudp/ferias', 'aberto, avisa a tela da casca e não a de um bloco: ' + mensagens.join());
 };
+/* ---------- o SQP completo (715) ---------- */
+var SQP_INVENTADAS = [
+  { k: 'X', sec: 'Antes de começar', p: 'As regras de ouro se aplicam aqui?', tipo: 'um', op: ['Sim', 'Não'] },
+  { k: 'Z1', sec: 'Segurança no local', p: 'O que havia no local?', tipo: 'varios', op: ['Cone', 'Fita'], outro: 'Qual?' },
+  { k: 'Z2', sec: 'Segurança no local', p: 'Foto da sinalização', tipo: 'arquivo' },
+  { k: 'Z3', sec: '5 Regras de Ouro', p: 'Desligou?', tipo: 'um', op: ['Sim', 'Não'], obs: 'Z3o', quando: { k: 'X', v: 'Sim' } },
+  { k: 'Z4', sec: 'Execução', p: 'Como foi a execução?', tipo: 'texto' },
+  { k: 'AO', sec: 'Irregularidade', p: 'Houve irregularidade?', tipo: 'um', op: ['Sim', 'Não'] },
+  { k: 'AP', sec: 'Irregularidade', p: 'Classificação da irregularidade', tipo: 'varios', op: ['Atitude', 'Condição'], onde: 'irregularidade' },
+  { k: 'AS', sec: 'Irregularidade', p: 'Foi solucionada?', tipo: 'um', op: ['Sim', 'Não'], onde: 'irregularidade' },
+  { k: 'AU', sec: 'Irregularidade', p: 'É passível de penalização?', tipo: 'um', op: ['Sim', 'Não'], onde: 'irregularidade' },
+  { k: 'AV', sec: 'Perdas e qualidade', p: 'Houve perda?', tipo: 'um', op: ['Sim', 'Não'] }
+];
+var PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+async function sqpAbrir(responder) {
+  var perguntas = process.env.SQP_PERGUNTAS ? JSON.parse(require('fs').readFileSync(process.env.SQP_PERGUNTAS, 'utf8')) : SQP_INVENTADAS;
+  var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
+  var S = novoServidor(), x = loginComAna({ modulos: [SEG] });
+  S.responder = function (c) {
+    var r = responder && responder(c);
+    if (r) return r;
+    if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'ss-1', valeAte: new Date(Date.now() + 6 * 36e5).toISOString(), perfil: 'INSPETOR' };
+    if (c.acao === 'pacote') return { ok: true, versao: 'v1', perfil: 'INSPETOR', pessoa: { matricula: '99901', nome: 'Ana Teste Exemplo', funcao: 'Inspetor', perfil: 'INSPETOR' }, exigencias: { epi: true, luvas: 'NAO', veicular: false }, itensEpi: [], perguntasSqp: perguntas,
+      desvios: [{ id: 'D-01', desvio: 'Desvio inventado de sinalização', area: 'Teste', nivel: 'Leve', palavras: ['cone'] }] };
+    return { ok: true };
+  };
+  var a = await abrir(x.L, { servidor: S, comServiceWorker: true }), p = a.page;
+  await p.evaluate(function () { return navigator.serviceWorker.ready; });
+  await p.reload(); await p.waitForSelector('#corpo .cartao');
+  await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+  await p.setViewportSize({ width: 375, height: 812 });
+  await p.goto(base + '/blocos/seguranca/index.html'); await sqpEsperar(p, 'o bloco abrir com pacote e sessão', function () { return typeof S !== 'undefined' && !!S.pacote && S.sessaoOk; });
+  a.S = S; a.perguntas = perguntas;
+  return a;
+}
+/* A espera que diz em que passo parou, e o que a tela mostrava. */
+async function sqpEsperar(p, passo, funcao, arg) {
+  try { await p.waitForFunction(funcao, arg, { timeout: 15000 }); } catch (e) {
+    var tela = await p.evaluate(function () { return location.pathname + ' | ' + (typeof S === 'undefined' ? '' : JSON.stringify([S.tela, !!S.pacote, !!S.sessaoOk, S.msg, S.form && S.form.etapa])) + ' | ' + document.body.innerText.slice(0, 300); });
+    throw new Error('parou em: ' + passo + ' · ' + tela);
+  }
+}
+function sqpRegistro(p) { return p.evaluate(function () { return SEG_BANCO.listar('registros').then(function (l) { return l.filter(function (x) { return x.tipo === 'sqp'; })[0]; }); }); }
+async function sqpFoto(p, botao) {
+  await p.click(botao);
+  await p.setInputFiles('#arquivoFoto', { name: 'foto.png', mimeType: 'image/png', buffer: PIXEL });
+}
+/* Responde, pela tela, a primeira obrigatória em branco até não sobrar nenhuma na etapa. */
+async function sqpResponder(p) {
+  for (var i = 0; i < 80; i++) {
+    var q = await p.evaluate(function () { return sqpPrimeiraSemResposta(sqpDaEtapa(S.pacote.perguntasSqp, etapaDoSqp(S.form)), S.form.r, S.form.o); });
+    if (!q) return;
+    var k = '[data-k="' + q.k + '"]';
+    if (q.tipo === 'texto') await p.fill('[data-resp="' + q.k + '"]', 'resposta de teste');
+    else if (q.tipo === 'arquivo') { await sqpFoto(p, '[data-acao="respFoto"]' + k); await sqpEsperar(p, 'a foto da pergunta ' + q.k, function (c) { return !!S.form.r[c]; }, q.k); }
+    else if (await p.$('input[data-outro="' + q.k + '"]')) await p.fill('input[data-outro="' + q.k + '"]', 'outro de teste');
+    else if (q.outro && q.tipo === 'varios') await p.click('.chip' + k + '[data-v="__outro"]');
+    else await p.click('.chip' + k + (q.op.indexOf('Sim') >= 0 ? '[data-v="Sim"]' : '') + ' >> nth=0');
+  }
+  throw new Error('a etapa não fecha');
+}
+async function sqpPreencher(p, op) {
+  await p.evaluate(function () { S.tela = 'sqp'; S.form = null; desenhar(); });
+  for (var n = 0; n < 8; n++) {
+    var etapa = await p.evaluate(function () { return etapaDoSqp(S.form).id; });
+    if (etapa === 'revisar') return;
+    if (etapa === 'equipe') {
+      await p.fill('[data-campo="equipe"]', 'EQ-TESTE'); await p.fill('[data-campo="local"]', 'Rua de teste');
+    }
+    await sqpResponder(p);
+    if (etapa === 'irr') {
+      await p.click('[data-acao="novaIrr"]'); await p.fill('[data-campo="busca"]', 'cone');
+      await p.click('[data-acao="escolherDesvio"][data-v="D-01"]'); await p.fill('[data-nova="obs"]', 'cone fora do lugar');
+      await p.click('[data-acao="irrVarios"][data-k="AP"] >> nth=0');
+      await p.click('[data-acao="irrUm"][data-k="AS"][data-v="Sim"]');
+      await p.click('[data-acao="irrUm"][data-k="AU"] >> nth=0');
+      await sqpFoto(p, '[data-acao="fotoNova"]'); await esperarTexto(p, 'Foto tirada');
+      await p.click('[data-acao="addIrr"]');
+    }
+    if (etapa === 'fotos') { await sqpFoto(p, '[data-acao="fotoAdicionar"]'); await esperarTexto(p, 'Foto 1'); }
+    if (op.recarregarEm === etapa) {
+      var antes = await p.evaluate(function () { return JSON.stringify([S.form.id, S.form.etapa, S.form.equipe, S.form.local, S.form.r, S.form.o]); });
+      await p.waitForTimeout(700); await p.reload();
+      await sqpEsperar(p, 'o rascunho voltar', function () { return typeof S !== 'undefined' && !!S.form; });
+      var depois = await p.evaluate(function () { return JSON.stringify([S.form.id, S.form.etapa, S.form.equipe, S.form.local, S.form.r, S.form.o]); });
+      afirmar(depois === antes, 'o rascunho volta como estava: ' + antes + ' x ' + depois);
+    }
+    await p.click('[data-acao="etapaSeguir"]');
+    await sqpEsperar(p, 'sair da etapa ' + etapa, function (e) { return etapaDoSqp(S.form).id !== e; }, etapa);
+  }
+  throw new Error('não chegou à revisão');
+}
+  /* Pedido 715: o SQP com todas as perguntas, pela tela, sem sinal. O rascunho volta depois de a página recarregar, e o
+     registro sai pelo segundo plano, com as fotos antes, uma vez só. A lista abaixo é inventada; para rodar com a lista
+     do servidor, SQP_PERGUNTAS aponta um .json dela, e SQP_SAIDA guarda o registro que saiu, para o servidor conferir. */
+TESTES.T124_seguranca_sqp_completo_sem_sinal_e_segundo_plano = async function () {
+    var a = await sqpAbrir(), p = a.page, S = a.S;
+    await a.ctx.setOffline(true);
+    await sqpPreencher(p, { recarregarEm: 'local' });
+    await p.click('[data-acao="salvarSqp"]'); await esperarTexto(p, 'Inspeção SQP salva (1 irregularidade(s))');
+    var saiu = function (acao) { return S.pedidos.filter(function (c) { return c.acao === acao; }); };
+    afirmar(!saiu('registro').length && !saiu('foto').length, 'sem sinal nada podia sair');
+    var guardado = await sqpRegistro(p);
+    afirmar(guardado.estado === 'guardado', 'a inspeção fica guardada: ' + guardado.estado);
+    // O sinal volta com o app fechado: só o segundo plano pode mandar.
+    await p.close();
+    var vazia = await a.ctx.newPage();
+    await a.ctx.setOffline(false);
+    var cdp = await a.ctx.newCDPSession(vazia), reg = null;
+    cdp.on('ServiceWorker.workerRegistrationUpdated', function (ev) { (ev.registrations || []).forEach(function (r) { if (!r.isDeleted) reg = r.registrationId; }); });
+    await cdp.send('ServiceWorker.enable');
+    for (var i = 0; i < 30 && !reg; i++) await vazia.waitForTimeout(100);
+    afirmar(reg, 'o Chromium não mostrou o registro do service worker');
+    await cdp.send('ServiceWorker.dispatchSyncEvent', { origin: base, registrationId: reg, tag: 'enviar-seguranca', lastChance: false });
+    for (i = 0; i < 100 && !saiu('registro').length; i++) await vazia.waitForTimeout(100);
+    afirmar(saiu('registro').length === 1 && saiu('registro')[0].enviadoPor === 'segundo plano', 'o segundo plano manda o registro: ' + JSON.stringify(S.pedidos.map(function (c) { return c.acao + ' ' + (c.enviadoPor || ''); })));
+    var r = saiu('registro')[0].registro, q = r.inspecao.respostas, fotos = saiu('foto').map(function (c) { return c.foto.id; });
+    var ordem = S.pedidos.map(function (c) { return c.acao; });
+    afirmar(ordem.lastIndexOf('foto') < ordem.indexOf('registro'), 'as fotos vão antes do registro: ' + ordem.join(','));
+    afirmar(fotos.length === new Set(fotos).size && fotos.indexOf(r.inspecao.irregularidades[0].foto) >= 0, 'cada foto uma vez, e a da irregularidade entre elas');
+    var daPergunta = a.perguntas.filter(function (x) { return !x.onde && x.tipo === 'arquivo' && q[x.k]; });
+    afirmar(daPergunta.length && daPergunta.every(function (x) { return fotos.indexOf(q[x.k]) >= 0; }), 'a foto pedida numa pergunta também subiu');
+    afirmar(q.irregularidades.length === 1 && q.irregularidades[0].AP.length && q.irregularidades[0].AS === 'Sim' && q.irregularidades[0].AU, 'as três respostas da irregularidade: ' + JSON.stringify(q.irregularidades));
+    afirmar(r.inspecao.irregularidades[0].solucionadaNaHora === true && !('sqp' in r.inspecao.irregularidades[0]), 'solucionada na hora vai no campo de sempre');
+    if (process.env.SQP_SAIDA) require('fs').writeFileSync(process.env.SQP_SAIDA, JSON.stringify(r));
+    // Abrir o app de novo não manda outra vez.
+    p = await a.ctx.newPage();
+    await p.goto(base + '/blocos/seguranca/index.html'); await p.waitForFunction(function () { return typeof S !== 'undefined' && !!S.pacote; }, null, { timeout: 15000 });
+    await p.evaluate(function () { return Casca.pedirEnvio(); }); await p.waitForTimeout(500);
+    afirmar(saiu('registro').length === 1 && saiu('foto').length === fotos.length, 'nada sai duas vezes');
+    afirmar((await sqpRegistro(p)).estado === 'enviado', 'fica como enviado');
+    await a.ctx.close();
+};
+  /* 715, o lado da recusa: com o app aberto, o servidor recusa por resposta faltando; a frase aparece, o registro fica
+     no celular como recusado e não é reenviado sozinho. */
+TESTES.T125_seguranca_sqp_recusado_mostra_a_frase = async function () {
+    var frase = 'Falta responder: pergunta que só o servidor conhece';
+    var a = await sqpAbrir(function (c) { if (c.acao === 'registro') return { ok: false, recusa: true, erro: frase }; }), p = a.page, S = a.S;
+    await sqpPreencher(p, {});
+    await p.click('[data-acao="salvarSqp"]'); await esperarTexto(p, 'Inspeção SQP salva');
+    var reg;
+    for (var i = 0; i < 100; i++) { reg = await sqpRegistro(p); if (reg.estado === 'recusado') break; await p.waitForTimeout(100); }
+    afirmar(reg.estado === 'recusado' && reg.ultimoErro === frase, 'fica recusado com a frase: ' + reg.estado + ' ' + reg.ultimoErro);
+    afirmar(S.pedidos.some(function (c) { return c.acao === 'foto'; }), 'as fotos subiram com o app aberto');
+    await p.goto(base + '/blocos/seguranca/index.html'); await p.waitForFunction(function () { return typeof S !== 'undefined' && !!S.pacote; }, null, { timeout: 15000 });
+    await p.click('[data-acao="fila"]'); await esperarTexto(p, frase);
+    await p.evaluate(function () { return Casca.pedirEnvio(); }); await p.waitForTimeout(500);
+    afirmar(S.pedidos.filter(function (c) { return c.acao === 'registro'; }).length === 1, 'o recusado não é reenviado sozinho');
+    await a.ctx.close();
+};
 
 var ESPERANDO = { T19_nenhum_texto_no_vermelho_da_marca: 'o texto vermelho da folha do Núcleo em --vermelho-forte' };
 
