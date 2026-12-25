@@ -4083,6 +4083,65 @@ TESTES.T125_seguranca_sqp_recusado_mostra_a_frase = async function () {
     await a.ctx.close();
 };
 
+/* Veículo retido (231): aviso ao abrir, atalho, lista, caso e as duas escolhas. Placas e nomes inventados. */
+TESTES.T131_veiculo_retido_avisa_libera_e_mantem = async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page, decisoes = [];
+    var itens = [
+      { id: 'r1', placa: 'ABC1D23', base: 'Base Exemplo', itens: 'Pneu dianteiro sem condição de uso', retidaEm: '2026-12-23T11:40:00.000Z', quem: 'Pessoa Inventada', rodouRetida: { fonte: 'PORTARIA', em: '2026-12-24' }, temFoto: true },
+      { id: 'r2', placa: 'XYZ4E56', base: 'Base Exemplo', itens: 'Freio de estacionamento sem segurar', retidaEm: '2026-12-24T10:55:00.000Z', quem: '', rodouRetida: null, temFoto: false }];
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sg-ana', valeAte: new Date(Date.now() + 864e5).toISOString(), perfil: 'INSPETOR' };
+      if (c.acao === 'retidos') return { ok: true, rodouConferido: true, itens: itens };
+      if (c.acao === 'fotoRetido') return { ok: true, tipo: 'image/png', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' };
+      if (c.acao === 'liberarRetido' || c.acao === 'manterRetido') { decisoes.push({ acao: c.acao, id: c.idRetencao, motivo: c.motivo, ciencia: c.ciencia, sessao: c.sessao }); return { ok: true }; }
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Você tem 2 veículos retidos', '#janelaRetidos');
+    await p.click('[data-acao="retidosAgoraNao"]');
+    afirmar((await p.$('#janelaRetidos')) === null, 'o "Agora não" fecha a janela');
+    afirmar((await p.textContent('#atalhoRetidos')).indexOf('2') === 0, 'o atalho traz o número');
+    await p.click('[data-aba="avisos"]'); await esperarTexto(p, 'Precisa de você');
+    afirmar((await p.$('#janelaRetidos')) === null, 'a janela não volta na mesma abertura');
+    await p.click('#retidosNosAvisos'); await esperarTexto(p, 'Veículos retidos (2)'); await esperarTexto(p, 'Rodou retido em 24/12 (portaria).');
+    await p.click('[data-acao="verRetido"][data-id="r1"]'); await p.waitForSelector('#retidoFoto');
+    await p.click('[data-acao="liberarRetido"]'); await esperarTexto(p, 'Marque a declaração');
+    await p.check('#retidoCiencia'); await p.fill('#retidoMotivo', 'curto');
+    await p.click('[data-acao="liberarRetido"]'); await esperarTexto(p, 'Escreva o motivo');
+    afirmar(decisoes.length === 0, 'sem declaração e motivo nada sai');
+    afirmar(await p.isChecked('#retidoCiencia') && (await p.inputValue('#retidoMotivo')) === 'curto', 'o erro não apaga o que foi marcado e escrito');
+    await p.fill('#retidoMotivo', 'Pneu trocado na oficina da base.');
+    await p.click('[data-acao="liberarRetido"]'); await esperarTexto(p, 'Veículo ABC1D23 liberado.'); await esperarTexto(p, 'Veículos retidos (1)');
+    await p.click('[data-acao="verRetido"][data-id="r2"]');
+    await p.fill('#retidoMotivo', 'Aguardando a peça do freio chegar.');
+    await p.click('[data-acao="manterRetido"]'); await esperarTexto(p, 'continua retido'); await esperarTexto(p, 'Veículos retidos (1)');
+    afirmar(decisoes.length === 2 && decisoes[0].acao === 'liberarRetido' && decisoes[0].id === 'r1' && decisoes[0].ciencia === true && decisoes[0].sessao === 'sg-ana', 'a liberação leva a declaração e a sessão: ' + JSON.stringify(decisoes));
+    afirmar(decisoes[1].acao === 'manterRetido' && decisoes[1].id === 'r2' && decisoes[1].motivo.indexOf('peça') >= 0, 'o manter também é gravado, com o motivo');
+    await p.click('[data-acao="verRetido"][data-id="r2"]'); await p.goBack(); await esperarTexto(p, 'Veículos retidos (1)');
+    await p.goBack(); await esperarTexto(p, 'Acesso rápido');
+  };
+
+  /* Chave desligada no servidor: nada de janela, atalho nem título novo. E o colaborador sem a Frota nem pergunta. */
+TESTES.T132_veiculo_retido_com_a_chave_desligada_nao_aparece = async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page, perguntas = 0;
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sg-ana', valeAte: new Date(Date.now() + 864e5).toISOString(), perfil: 'INSPETOR' };
+      if (c.acao === 'retidos') { perguntas++; return { ok: false, recusa: true, erro: 'A liberação de veículo pelo App ainda não está ligada.' }; }
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await p.waitForTimeout(800);
+    afirmar(perguntas === 1, 'perguntou uma vez: ' + perguntas);
+    afirmar((await p.$('#janelaRetidos')) === null && (await p.$('#atalhoRetidos')) === null, 'chave desligada não aparece');
+    await p.click('[data-aba="avisos"]'); await p.waitForTimeout(500);
+    afirmar((await p.textContent('#corpo')).indexOf('Precisa de você') < 0, 'sem seção nova nos avisos');
+    var S2 = novoServidor(), y = loginComAna({ modulos: [Object.assign({}, SEG, { perfil: 'COLABORADOR' })] }), b = await abrir(y.L, { servidor: S2 }), outras = 0;
+    S2.responder = function (c) { if (c.acao === 'retidos') outras++; return { ok: true }; };
+    await entrarCpf(b.page, formatado(y.cpf), 'senha-da-ana'); await esperarTexto(b.page, 'Acesso rápido'); await b.page.waitForTimeout(800);
+    afirmar(outras === 0, 'o colaborador não pergunta pelos retidos');
+  };
+
 var ESPERANDO = { T19_nenhum_texto_no_vermelho_da_marca: 'o texto vermelho da folha do Núcleo em --vermelho-forte' };
 
 (async function () {

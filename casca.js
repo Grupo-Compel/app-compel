@@ -102,6 +102,32 @@ function cascaSessaoNovaNoServidor(b, pessoaGuardada, mat, extra) {
   });
 }
 
+/* O pedido com a sessão da pessoa ao servidor de um bloco (o `postarComSessao` da tela do bloco). Mora aqui fora porque a
+   casca também pede sem o bloco aberto (o veículo retido, 231, 25/12/2026): um caminho só, com a mesma renovação única. */
+function cascaPostarComSessaoEm(b, guardada, mat, corpo, ms) {
+  var pedido = {};
+  Object.keys(corpo).forEach(function (k) { if (k !== 'sessao' && k !== 'token') pedido[k] = corpo[k]; });
+  function comSessao(sessao) {
+    return cascaServidorDe(b).then(function (s) {
+      if (!s.ok) return Object.assign({ ok: false }, s);
+      var c = Object.assign({}, pedido, { sessao: sessao });
+      return cascaPostar(s.url, c, { app: cascaAppDoBloco(b), versao: b.versao, ms: ms }).then(function (r) { return r || { ok: false, erro: 'O sistema não respondeu.' }; }, function (e) {
+        return { ok: false, semRede: !!(e && e.rede && !e.comSinal), servidorFora: !!(e && (e.servidor || (e.rede && e.comSinal))), erro: (e && e.msg) || 'Não consegui falar com o sistema.' };
+      });
+    });
+  }
+  function renovarERepetir() {
+    return cascaSessaoNovaNoServidor(b, guardada, mat, {}).then(function (n) {
+      if (!n || n.ok !== true) return n;
+      return cascaSessaoDoBloco(b.id, mat).then(comSessao);
+    });
+  }
+  return cascaSessaoDoBloco(b.id, mat).then(function (sessao) {
+    if (!sessao) return renovarERepetir();
+    return comSessao(sessao).then(function (r) { return r && r.sessaoExpirada ? renovarERepetir() : r; });
+  }).then(cascaSemSegredos);
+}
+
 /* Renovar a sessão de uma pessoa num bloco SEM a tela do bloco aberta (1/12/2026, virada da Segurança): a fila que o servidor
    novo recusa por `sessaoExpirada` pede a sessão nova pela sessão do App, que está guardada no celular (a de 30 dias, que
    vale para pedir token). Só roda onde a casca está carregada (a tela do app); o segundo plano (sw.js) não tem este arquivo
@@ -645,32 +671,12 @@ function cascaVigiarSaida(id) {
        chega sem a sessão, e o erro de rede volta como { ok:false, semRede | servidorFora }, nunca como exceção. */
     postarComSessao: function (corpo, ms) {
       exigir();
-      var b = estado.bloco, mat = cascaMatricula(estado.pessoa.matricula), api = this;
+      var b = estado.bloco, mat = cascaMatricula(estado.pessoa.matricula);
       if (!appDoBloco(b)) return Promise.resolve({ ok: false, erro: 'Este bloco não tem servidor.' });
       if (!corpo || typeof corpo !== 'object') return Promise.resolve({ ok: false, erro: 'O pedido é um objeto.' });
       if (!mat) return Promise.resolve({ ok: false, semMatricula: true, erro: 'O seu cadastro não tem matrícula, e este sistema precisa dela. Avise a administração.' });
       if (navigator.onLine === false) return Promise.resolve({ ok: false, semSinal: true, erro: 'Sem sinal: esta conversa precisa de sinal.' });
-      var pedido = {};
-      Object.keys(corpo).forEach(function (k) { if (k !== 'sessao' && k !== 'token') pedido[k] = corpo[k]; });
-      function comSessao(sessao) {
-        return cascaServidorDe(b).then(function (s) {
-          if (!s.ok) return Object.assign({ ok: false }, s);
-          var c = Object.assign({}, pedido, { sessao: sessao });
-          return cascaPostar(s.url, c, { app: appDoBloco(b), versao: b.versao, ms: ms }).then(function (r) { return r || { ok: false, erro: 'O sistema não respondeu.' }; }, function (e) {
-            return { ok: false, semRede: !!(e && e.rede && !e.comSinal), servidorFora: !!(e && (e.servidor || (e.rede && e.comSinal))), erro: (e && e.msg) || 'Não consegui falar com o sistema.' };
-          });
-        });
-      }
-      function renovarERepetir() {
-        return api.sessaoNova({}).then(function (n) {
-          if (!n || n.ok !== true) return n;
-          return cascaSessaoDoBloco(b.id, mat).then(comSessao);
-        });
-      }
-      return cascaSessaoDoBloco(b.id, mat).then(function (sessao) {
-        if (!sessao) return renovarERepetir();
-        return comSessao(sessao).then(function (r) { return r && r.sessaoExpirada ? renovarERepetir() : r; });
-      }).then(semSegredos);
+      return cascaPostarComSessaoEm(b, estado.guardada, mat, corpo, ms);
     },
     /* O número e a linha de baixo de cada cartão do Acesso rápido (casca 1.22.0; desenho das telas da Segurança §2 e §11,
        decidido pelo Dalton em 12/11/2026): { inicio: { linha: '1 de 3 hoje', progresso: 0.33 }, irregularidades: { numero: 7,

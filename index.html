@@ -65,6 +65,15 @@
      topo em largura toda, como no desenho M01. Texto vermelho pequeno em #A50E15 (o vermelho da marca não tem contraste). */
   .app-atalho { position: relative; }
   .app-atalho-numero { position: absolute; top: 10px; right: 10px; min-width: 24px; height: 24px; padding: 0 6px; box-sizing: border-box; border-radius: 12px; background: #D3121A; color: #fff; font: 700 13px Inter, sans-serif; display: flex; align-items: center; justify-content: center; }
+  /* veículo retido (231) */
+  .app-janela { position: fixed; inset: 0; z-index: 990; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0,0,0,.5); }
+  .app-janela .cartao { max-width: 360px; width: 100%; margin: 0; }
+  .app-janela .btn + .btn, .app-retido .btn, .app-ciencia ~ .btn + .btn { margin-top: 10px; }
+  .app-precisa { display: grid; gap: 8px; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+  .app-rodou { margin-top: 10px; margin-bottom: 0; border: 1px solid var(--ambar); }
+  .app-retido-foto { display: block; width: 100%; height: auto; border-radius: 8px; margin-bottom: 10px; }
+  .app-ciencia { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 12px; line-height: 1.45; }
+  .app-ciencia input { width: 22px; height: 22px; flex: none; margin: 0; }
   .app-atalho-barra { display: block; width: 100%; height: 4px; border-radius: 2px; background: #E6E7EA; overflow: hidden; margin-top: 2px; }
   .app-atalho-barra i { display: block; height: 100%; background: #0E7A47; }
   .app-preparando { position: fixed; left: 50%; top: 76px; transform: translateX(-50%); z-index: 1000; white-space: nowrap; padding: 10px 16px; border-radius: 12px; background: #1F2124; color: #FFFFFF; font-size: 16px; font-weight: 600; box-shadow: 0 4px 16px rgba(0,0,0,.25); }

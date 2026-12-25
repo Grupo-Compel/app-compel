@@ -842,6 +842,7 @@ function quantosNovos() {
 }
 function buscarAvisos() {
   var p = pessoaAtual();
+  buscarRetidos();
   if (!p || !p.sessao || !comSinal() || !enderecoDoLogin()) return Promise.resolve();
   return postarAoLogin({ acao: 'avisos', sessao: p.sessao }).then(function (r) {
     if (r && r.pedirCpf) return exigirEntrada(true, r.erro || 'Entre de novo com o seu CPF.', 'buscarAvisos');
@@ -1004,9 +1005,11 @@ function marcarAvisosVistos() {
    As telas usam as classes da folha do Núcleo (estilo/nucleo.css), as mesmas do App.html do Portal: a tela de
    entrada com a moldura vermelha e a marca quadrada, a barra grafite com a marca horizontal, a saudação, o rótulo
    "Seus sistemas" e os cartões .n-modulo. O que só o app tem leva o prefixo app- e mora no index.html. */
-var CODIGOS = { entrar: 'APP-01', primeiro: 'APP-02', trocar: 'APP-03', esqueci: 'APP-04', inicio: 'APP-05', avisos: 'APP-06', perfil: 'APP-07', envio: 'APP-08', termo: 'APP-09', relato: 'APP-10', agenda: 'APP-12' };
-var TELAS_DE_DENTRO = ['inicio', 'avisos', 'envio', 'perfil', 'termo', 'relato', 'agenda'];
+var CODIGOS = { entrar: 'APP-01', primeiro: 'APP-02', trocar: 'APP-03', esqueci: 'APP-04', inicio: 'APP-05', avisos: 'APP-06', perfil: 'APP-07', envio: 'APP-08', termo: 'APP-09', relato: 'APP-10', agenda: 'APP-12', retidos: 'APP-13', retido: 'APP-14' };
+var TELAS_DE_DENTRO = ['inicio', 'avisos', 'envio', 'perfil', 'termo', 'relato', 'agenda', 'retidos', 'retido'];
 var AJUDAS = {
+  retidos: 'Veículos que o checklist reteve e que você pode liberar. Toque em "Ver o caso" para decidir. Precisa de sinal.',
+  retido: 'Liberar pede a declaração marcada e o motivo. Manter retido pede o motivo. As duas escolhas ficam registradas com o seu nome, a data e a hora. Precisa de sinal.',
   entrar: 'Entre com o seu CPF e a mesma senha do Portal. Quem já entrou neste celular aparece na lista: toque no seu nome e digite só a senha. Sem sinal, só entra quem já entrou neste celular com sinal antes. A entrada vale até o fim do dia; amanhã o app pede a senha de novo. Se o seu cadastro pedir a matrícula, o campo aparece embaixo da senha depois do primeiro "Entrar": digite só o número, como está no crachá ou no contracheque. Errar gasta uma das tentativas.',
   primeiro: 'Primeira vez no app ou no Portal: digite o CPF, o seu e-mail e crie a senha. O e-mail é para onde vai uma senha nova se um dia você esquecer a sua. Depois do toque em criar, o app pode pedir mais uma confirmação: o código que chegou no e-mail da sua ficha ou a sua data de nascimento. Precisa de sinal.',
   trocar: 'Você entrou com uma senha temporária. Crie agora a sua senha, que vale também para o Portal.',
@@ -1182,8 +1185,8 @@ function telaInicio() {
   var relatar = todos.filter(function (x) { return x.atalho.id === 'relato'; })[0], atalhos = todos.filter(function (x) { return x !== relatar; });
   if (relatar) h += '<button type="button" class="app-relatar-inicio" id="relatarTopo" data-acao="atalho" data-bloco="' + esc(relatar.bloco.id) + '" data-atalho="relato"' + (E.ocupado ? ' disabled' : '') + '>' +
     '<span class="app-relatar-inicio-icone" aria-hidden="true">' + esc(relatar.atalho.icone || '⚠️') + '</span><span><b>' + esc(relatar.atalho.nome) + '</b><small>Funciona sem sinal</small></span></button>';
-  var mat = cascaMatricula(p.matricula);
-  if (atalhos.length) h += '<p class="etiqueta n-secao">Acesso rápido</p><div class="app-atalhos" id="atalhos">' + atalhos.map(function (x) {
+  var mat = cascaMatricula(p.matricula), retidos = quantosRetidos();
+  if (atalhos.length || retidos) h += '<p class="etiqueta n-secao">Acesso rápido</p><div class="app-atalhos" id="atalhos">' + (retidos ? atalhoDosRetidos(retidos) : '') + atalhos.map(function (x) {
     var rb = ((E.resumos || {})[x.bloco.id] || {})[mat], r = rb && rb.itens && rb.itens[x.atalho.id];
     return '<button type="button" class="app-atalho" data-acao="atalho" data-bloco="' + esc(x.bloco.id) + '" data-atalho="' + esc(x.atalho.id) + '"' + (E.ocupado ? ' disabled' : '') + '>' +
       (r && r.numero ? '<span class="app-atalho-numero" aria-label="' + r.numero + ' pendente(s)">' + (r.numero > 99 ? '99+' : r.numero) + '</span>' : '') +
@@ -1233,14 +1236,18 @@ function abrirAtalho(id, atalho) {
 }
 function telaAvisos() {
   var p = pessoaAtual(), h = '<p class="etiqueta n-secao app-sem-margem">Avisos</p>' + mensagens() + htmlDaNotificacao(true);
+  var retidos = quantosRetidos();
+  if (retidos) h += '<p class="etiqueta n-secao">Precisa de você</p><button type="button" class="cartao app-pessoal app-precisa" id="retidosNosAvisos" data-acao="verRetidos"><b class="app-titulo">' + retidos + (retidos === 1 ? ' veículo retido esperando você' : ' veículos retidos esperando você') + '</b><span>Frota · toque para ver e decidir</span></button>';
   if (!comSinal()) h += '<div class="aviso atencao">Sem sinal: os avisos aparecem quando o celular tiver sinal.</div>';
   else if (!E.avisos) h += '<div class="carregando">Buscando os avisos…</div>';
   else if (E.avisos.erro) h += '<div class="aviso atencao">' + esc(E.avisos.erro) + '</div>';
-  else if (!E.avisos.lista.length && !(E.avisos.fixas || []).length && !(E.avisos.pessoais && E.avisos.pessoais.length)) h += '<div class="vazio" id="semAvisos">Nenhum aviso nos últimos ' + DIAS_DOS_AVISOS + ' dias.</div>';
+  else if (!retidos && !E.avisos.lista.length && !(E.avisos.fixas || []).length && !(E.avisos.pessoais && E.avisos.pessoais.length)) h += '<div class="vazio" id="semAvisos">Nenhum aviso nos últimos ' + DIAS_DOS_AVISOS + ' dias.</div>';
   else {
     /* Só com fixas (ou só com avisos da pessoa) a tela mostra o que há, sem a frase de "nenhum aviso": a frase seria
        falsa, porque a pessoa está vendo avisos. */
+    if (retidos && (E.avisos.pessoais || []).length) h += '<p class="etiqueta n-secao">Para você</p>';
     h += avisosPessoaisHtml();
+    if (retidos && (E.avisos.lista.length || (E.avisos.fixas || []).length)) h += '<p class="etiqueta n-secao">Comunicados</p>';
     if (E.avisos.lista.length) h += '<div id="listaAvisos">' + E.avisos.lista.map(function (a) {
       return cartaoDeAviso(a, String(a.data).slice(0, 10) > String(E.avisosNovosAntes !== undefined ? E.avisosNovosAntes : p.vistoAvisos || ''), false);
     }).join('') + '</div>';
@@ -1276,6 +1283,133 @@ function avisosPessoaisHtml() {
       (a.marcavel === true ? '<button type="button" class="btn fantasma auto" data-acao="marcarLido" data-id="' + esc(a.id) + '"' + (comSinal() && !E.ocupado ? '' : ' disabled') + '>Marcar como lido</button>' : '') + '</div>';
   }).join('') + '</div>';
 }
+/* ---------- veículo retido (pedido 231; desenho aprovado pelo Dalton em 25/12/2026) ----------
+   Quem pode liberar é o servidor da Segurança que diz: ele manda só os retidos das bases da pessoa, e nada enquanto a chave
+   dele (SEG_APP_RETIDOS) está desligada. O celular não guarda a lista: liberar precisa de sinal, e lista velha mandaria a
+   pessoa decidir sobre veículo que já saiu. */
+var RETIDOS_VALE_MS = 5 * 60000;
+function blocoDosRetidos(p) {
+  var m = (p && p.modulos) || [], seg = m.filter(function (x) { return x.modulo === 'SEGURANCA' && x.liberado !== false && x.url; })[0];
+  // Liberar é de engenheiro, Frota e gestor da base: o colaborador sem a Frota nem pergunta (cada pergunta nova gasta um token).
+  if (!seg || (String(seg.perfil || '').toUpperCase() === 'COLABORADOR' && !m.some(function (x) { return x.modulo === 'FROTA'; }))) return null;
+  return cascaBlocoDoModulo('SEGURANCA');
+}
+function retidosDaPessoa() { return E.retidos && E.atual && E.retidos.chave === E.atual.chave ? E.retidos : null; }
+function quantosRetidos() { var R = retidosDaPessoa(); return R && R.itens ? R.itens.length : 0; }
+function pedirAosRetidos(corpo) {
+  var p = pessoaAtual();
+  return cascaPostarComSessaoEm(blocoDosRetidos(p), p, cascaMatricula(p.matricula), corpo);
+}
+function buscarRetidos(forcar) {
+  var p = pessoaAtual();
+  if (!p || !p.sessao || !comSinal() || !enderecoDoLogin() || !cascaMatricula(p.matricula) || !blocoDosRetidos(p)) return;
+  var R = retidosDaPessoa();
+  if (!R) R = E.retidos = { chave: E.atual.chave, itens: null, texto: '' };
+  if (R.buscando || (!forcar && R.quando && Date.now() - R.quando < RETIDOS_VALE_MS)) return;
+  R.buscando = true;
+  pedirAosRetidos({ acao: 'retidos' }).then(function (r) {
+    R.buscando = false;
+    if (E.retidos !== R || retidosDaPessoa() !== R) return;
+    if (r && r.ok === true && Array.isArray(r.itens)) {
+      // A janela aparece uma vez por abertura do app (o desenho): só na primeira lista que chega.
+      if (R.itens === null && r.itens.length && E.tela !== 'retidos' && E.tela !== 'retido') R.perguntar = true;
+      R.itens = r.itens; R.conferido = r.rodouConferido !== false; R.erro = ''; R.quando = Date.now();
+    } else {
+      // Chave desligada ou servidor sem a ação: a tela fica como se não existisse. O erro só aparece na lista.
+      R.erro = (r && r.erro) || 'Não consegui buscar os veículos retidos.';
+    }
+    if (telaLogada() && E.tela !== 'relato' && E.tela !== 'agenda' && E.tela !== 'retido') desenhar();
+  }, function () { R.buscando = false; });
+}
+function diaEHora(iso) {
+  var d = new Date(iso); if (isNaN(d.getTime())) return '';
+  function dois(n) { return (n < 10 ? '0' : '') + n; }
+  return dois(d.getDate()) + '/' + dois(d.getMonth() + 1) + ' às ' + dois(d.getHours()) + 'h' + dois(d.getMinutes());
+}
+function atalhoDosRetidos(n) {
+  return '<button type="button" class="app-atalho" id="atalhoRetidos" data-acao="verRetidos"' + (E.ocupado ? ' disabled' : '') + '><span class="app-atalho-numero" aria-label="' + n + ' pendente(s)">' + (n > 99 ? '99+' : n) + '</span>' +
+    '<span class="app-atalho-icone" aria-hidden="true">🚚</span><span class="app-atalho-nome">Veículos retidos</span><span class="app-atalho-de">Liberar ou manter</span></button>';
+}
+function janelaDosRetidos(tela) {
+  var R = retidosDaPessoa(), caixa = $('janelaRetidos'), n = quantosRetidos();
+  if (!(tela === 'inicio' && R && R.perguntar && n)) { if (caixa) caixa.remove(); return; }
+  if (!caixa) {
+    caixa = document.createElement('div'); caixa.id = 'janelaRetidos'; caixa.className = 'app-janela';
+    caixa.setAttribute('role', 'dialog'); caixa.setAttribute('aria-modal', 'true'); caixa.setAttribute('aria-labelledby', 'janelaRetidosTexto');
+    document.body.appendChild(caixa);
+  }
+  caixa.innerHTML = '<div class="cartao"><p class="etiqueta n-secao app-sem-margem">Pendência sua</p><p id="janelaRetidosTexto"><b>Você tem ' + n +
+    (n === 1 ? ' veículo retido que foi impedido' : ' veículos retidos que foram impedidos') + ' de trabalhar. Deseja revisar?</b></p>' +
+    '<button type="button" class="btn" data-acao="verRetidos">Revisar</button><button type="button" class="btn secundario" data-acao="retidosAgoraNao">Agora não</button></div>';
+}
+function tituloDoRetido(x) { return esc(x.placa) + (x.base ? ' · ' + esc(x.base) : ''); }
+function telaRetidos() {
+  var R = retidosDaPessoa() || {}, h = '<p class="etiqueta n-secao app-sem-margem">Veículos retidos' + (R.itens ? ' (' + R.itens.length + ')' : '') + '</p>' + mensagens();
+  if (!comSinal()) h += '<div class="aviso atencao">Sem sinal: ver e decidir veículo retido precisa de sinal.</div>';
+  else if (R.erro) h += '<div class="aviso atencao" id="retidosErro">' + esc(R.erro) + '</div>';
+  else if (!R.itens) h += '<div class="carregando">Buscando os veículos…</div>';
+  else if (!R.itens.length) h += '<div class="vazio" id="semRetidos">Nenhum veículo retido esperando você.</div>';
+  if (R.itens && R.itens.length && !R.conferido) h += '<div class="aviso info">Não deu para conferir agora se algum deles rodou retido.</div>';
+  h += (R.itens || []).map(function (x) {
+    var andou = x.rodouRetida;
+    return '<div class="cartao app-retido"><b class="app-titulo">' + tituloDoRetido(x) + '</b><p class="app-texto">' + esc(x.itens) + '</p>' +
+      (diaEHora(x.retidaEm) ? '<span class="app-data">Retido em ' + diaEHora(x.retidaEm) + '</span>' : '') +
+      (andou ? '<div class="aviso atencao app-rodou">Rodou retido em ' + esc(brDe(andou.em).slice(0, 5)) + (andou.fonte === 'PORTARIA' ? ' (portaria).' : ' (abastecimento).') + '</div>' : '') +
+      '<button type="button" class="btn secundario" data-acao="verRetido" data-id="' + esc(x.id) + '">Ver o caso</button></div>';
+  }).join('');
+  return '<div class="conteudo">' + h + '</div>';
+}
+function casoRetido() {
+  var R = retidosDaPessoa();
+  return R && R.caso && (R.itens || []).filter(function (x) { return x.id === R.caso.id; })[0] || null;
+}
+function abrirCasoRetido(id) {
+  var R = retidosDaPessoa(); if (!R) return;
+  R.caso = { id: id, ciencia: false, motivo: '', foto: '', semFoto: '' };
+  irPara('retido');
+  var caso = R.caso, x = casoRetido();
+  if (!x || !x.temFoto) return;
+  pedirAosRetidos({ acao: 'fotoRetido', idRetencao: id }).then(function (r) {
+    if (R.caso !== caso) return;
+    if (r && r.ok === true && /^image\//.test(String(r.tipo)) && r.base64) caso.foto = 'data:' + r.tipo + ';base64,' + r.base64;
+    else caso.semFoto = (r && r.erro) || 'Não consegui abrir a foto.';
+    if (E.tela === 'retido') desenhar();
+  });
+}
+function telaRetido() {
+  var x = casoRetido();
+  if (!x) return telaRetidos();
+  var c = retidosDaPessoa().caso, travado = E.ocupado || !comSinal() ? ' disabled' : '';
+  return '<div class="conteudo"><p class="etiqueta n-secao app-sem-margem">' + tituloDoRetido(x) + '</p>' + (comSinal() ? '' : '<div class="aviso atencao">Sem sinal: decidir precisa de sinal.</div>') +
+    '<div class="cartao app-retido">' + (c.foto ? '<img class="app-retido-foto" id="retidoFoto" src="' + esc(c.foto) + '" alt="Foto do item">' : x.temFoto ? '<p class="app-data" id="retidoSemFoto">' + esc(c.semFoto || 'Buscando a foto…') + '</p>' : '') +
+    '<b>' + esc(x.itens) + '</b><p class="app-texto">Checklist veicular' + (x.quem ? ' · ' + esc(x.quem) : '') + (diaEHora(x.retidaEm) ? ' ' + diaEHora(x.retidaEm) : '') + '</p></div>' +
+    '<div class="cartao">' + mensagens() + '<label class="app-ciencia"><input type="checkbox" id="retidoCiencia"' + (c.ciencia ? ' checked' : '') + '><span>Declaro que sei do risco de liberar o veículo antes do reparo concluído e assumo a responsabilidade pela liberação.</span></label>' +
+    '<div class="campo"><label for="retidoMotivo">Por que está liberando ou mantendo?</label><textarea id="retidoMotivo" rows="3" class="app-texto-longo">' + esc(c.motivo) + '</textarea></div>' +
+    '<button type="button" class="btn" data-acao="liberarRetido"' + travado + '>Liberar veículo</button><button type="button" class="btn secundario" data-acao="manterRetido"' + travado + '>Manter retido</button></div></div>';
+}
+function decidirRetido(liberar) {
+  var x = casoRetido(); if (!x || E.ocupado) return;
+  var R = retidosDaPessoa(), c = R.caso, motivo = c.motivo.trim();
+  if (liberar && !c.ciencia) return mostrarErro('Marque a declaração de ciência antes de liberar.');
+  if (motivo.length < 10) return mostrarErro('Escreva o motivo (pelo menos uma frase).');
+  if (!comSinal()) return mostrarErro('Sem sinal: decidir precisa de sinal.');
+  E.ocupado = true; E.erro = ''; desenhar();
+  var corpo = { acao: liberar ? 'liberarRetido' : 'manterRetido', idRetencao: x.id, motivo: motivo };
+  if (liberar) corpo.ciencia = true;
+  pedirAosRetidos(corpo).then(function (r) {
+    E.ocupado = false;
+    if (retidosDaPessoa() !== R || E.tela !== 'retido' || R.caso !== c) return desenhar();
+    if (!r || r.ok !== true) {
+      // Sem resposta, não dá para saber se gravou: a lista é buscada de novo ao voltar, e nada fica na fila.
+      R.quando = 0;
+      return mostrarErro(r && (r.semRede || r.servidorFora) ? 'Sem resposta do sistema. Volte à lista para conferir antes de tentar de novo.' : (r && r.erro) || 'O sistema não registrou.');
+    }
+    if (liberar) R.itens = R.itens.filter(function (i) { return i.id !== x.id; });
+    R.caso = null;
+    irPara('retidos', liberar ? 'Veículo ' + x.placa + ' liberado.' : 'Registrado: o veículo ' + x.placa + ' continua retido.');
+  });
+}
+
 function telaRelato() {
   var r = E.relato || (E.relato = { texto: '', foto: '', de: 'inicio', tipo: 'ERRO' }), falta = faltaNoRelato(r);
   var tipo = tipoDoRelato(r), T = TIPOS_DE_RELATO[tipo];
@@ -1405,7 +1539,7 @@ function desenhar() {
   $('abas').classList.toggle('oculto', !logado);
   $('botaoAjuda').setAttribute('aria-expanded', E.ajuda ? 'true' : 'false');
   $('botaoRelato').classList.toggle('oculto', !(logado && E.relatoLigado && tela !== 'relato'));
-  Array.prototype.forEach.call(document.querySelectorAll('#abas button'), function (b) { b.classList.toggle('ativo', b.getAttribute('data-aba') === tela); });
+  Array.prototype.forEach.call(document.querySelectorAll('#abas button'), function (b) { b.classList.toggle('ativo', b.getAttribute('data-aba') === (tela === 'retidos' || tela === 'retido' ? 'inicio' : tela)); });
   var n = logado ? quantosNovos() : 0, bol = $('bolinha'); bol.classList.toggle('oculto', !n); bol.textContent = n > 9 ? '9+' : n;
   // A aba de Envio só existe quando algum bloco deste app envia; a bolinha dela é o que espera para subir.
   $('abaEnvio').classList.toggle('oculto', !blocosQueEnviam().length);
@@ -1420,9 +1554,10 @@ function desenhar() {
   var comMatricula = (E.matricula || E.ocupado || E.prova) && (tela === 'entrar' || tela === 'primeiro');
   if (E.telaDesenhada === tela) ['cpf', 'email', 'matricula', 'codigoEmail', 'nascimento'].concat(comMatricula ? ['senha', 'senha2'] : []).forEach(function (id) { var c = $(id); if (c) guardados[id] = c.value; });
   E.telaDesenhada = tela;
-  var html = { entrar: telaEntrar, primeiro: telaPrimeiro, trocar: telaTrocar, esqueci: telaEsqueci, inicio: telaInicio, avisos: telaAvisos, envio: telaEnvio, termo: telaTermo, perfil: telaPerfil, relato: telaRelato, agenda: telaAgenda }[tela];
+  var html = { entrar: telaEntrar, primeiro: telaPrimeiro, trocar: telaTrocar, esqueci: telaEsqueci, inicio: telaInicio, avisos: telaAvisos, envio: telaEnvio, termo: telaTermo, perfil: telaPerfil, relato: telaRelato, agenda: telaAgenda, retidos: telaRetidos, retido: telaRetido }[tela];
   $('corpo').innerHTML = html ? html() : '<div class="carregando">Abrindo…</div>';
   if (html) caixaDeAjuda(tela, logado);
+  janelaDosRetidos(logado && tela);
   Object.keys(guardados).forEach(function (id) { var c = $(id); if (c) c.value = guardados[id]; });
   if (E.cpfLevar) { var cc = $('cpf'); if (cc && !cc.value) cc.value = mascaraDoCpf(E.cpfLevar); E.cpfLevar = ''; }
 }
@@ -1442,12 +1577,13 @@ function guardarVoltar(tela) {
   if (tela === 'inicio' || TELAS_DE_DENTRO.indexOf(tela) < 0) return;
   try { if (!(history.state && history.state.dentro)) history.pushState({ dentro: true }, ''); } catch (e) { }
 }
-window.addEventListener('popstate', function () { if (E.atual && telaLogada() && E.tela !== 'inicio') irPara('inicio'); });
+window.addEventListener('popstate', function () { if (E.atual && telaLogada() && E.tela !== 'inicio') irPara(E.tela === 'retido' ? 'retidos' : 'inicio'); });
 function irPara(tela, ok) {
   guardarVoltar(tela);
   E.tela = tela; E.erro = ''; E.ok = ok || ''; E.ajuda = false; E.ocupado = false; E.matricula = null; E.prova = null;
   if (tela === 'avisos') { if (E.avisos && E.avisos.lista) marcarAvisosVistos(); else buscarAvisos(); }
   if (tela === 'inicio' && !E.avisos) buscarAvisos();
+  if (tela === 'inicio' || tela === 'avisos' || tela === 'retidos') buscarRetidos(tela === 'retidos');
   if (tela !== 'avisos') delete E.avisosNovosAntes;
   if (tela === 'envio') lerEnvio();
   if (tela === 'inicio' || tela === 'avisos') prepararNotificacao();
@@ -1798,6 +1934,11 @@ document.addEventListener('click', function (ev) {
   if (a === 'enviarBloco') return enviarBloco(b.getAttribute('data-bloco'), 'Enviar agora');
   if (acaoDeDescarte(a, b)) return;
   if (a === 'marcarLido') return marcarAvisoLido(b.getAttribute('data-id'));
+  if (a === 'verRetidos') { if (E.retidos) E.retidos.perguntar = false; return irPara('retidos'); }
+  if (a === 'retidosAgoraNao') { if (E.retidos) E.retidos.perguntar = false; return desenhar(); }
+  if (a === 'verRetido') return abrirCasoRetido(b.getAttribute('data-id'));
+  if (a === 'liberarRetido') return decidirRetido(true);
+  if (a === 'manterRetido') return decidirRetido(false);
   if (a === 'relatar') return irRelato();
   if (a === 'voltarDoRelato') { var de = E.relato && TELAS_DE_DENTRO.indexOf(E.relato.de) >= 0 && E.relato.de !== 'relato' ? E.relato.de : 'inicio'; E.relato = null; return irPara(de); }
   if (a === 'anexarPrint') { var i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = function () { anexarPrint(i.files && i.files[0]); }; return i.click(); }
@@ -1813,6 +1954,10 @@ document.addEventListener('click', function (ev) {
   if (a === 'esquecer') return esquecerNesteCelular();
 });
 document.addEventListener('input', function (ev) {
+  if ((ev.target.id === 'retidoMotivo' || ev.target.id === 'retidoCiencia') && retidosDaPessoa() && retidosDaPessoa().caso) {
+    if (ev.target.id === 'retidoMotivo') retidosDaPessoa().caso.motivo = ev.target.value; else retidosDaPessoa().caso.ciencia = ev.target.checked;
+    return;
+  }
   if (ev.target && ev.target.id === 'cpf') { ev.target.value = mascaraDoCpf(ev.target.value); largarProvaDeOutroCpf(ev.target); }
   if (ev.target && ev.target.id === 'nascimento') ev.target.value = comBarras(ev.target.value);
   /* Mexer no CPF derruba o que veio depois dele (a matrícula e a senha), como no Portal: sem isso a matrícula de um CPF
