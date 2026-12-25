@@ -151,6 +151,9 @@ function ctxCom(resposta, chamadas) {
   quem = 's-a'; await d.banco.gravar('config', { chave: 'ultimaMatricula', valor: '000001' }); await d.bloco.enviar(ctxD);
   var volta = d.tabelas.config.pacote.valor.problemasDeEpi;
   afirmar(pedidas.join('|') === '|' && volta && volta['000001'], 'a lista de A desce de novo: pedidos ' + JSON.stringify(pedidas) + ', lista ' + JSON.stringify(volta));
+  // Carta 2452: o pacote que acabou de chegar é marcado como de quem pediu; o envio seguinte dele não pede outra vez.
+  await d.bloco.enviar(ctxD);
+  afirmar(pedidas.length === 2, 'dois envios seguidos da mesma pessoa pedem o pacote uma vez só: ' + JSON.stringify(pedidas));
 
   console.log(falhas ? '\n' + falhas + ' falha(s).' : '\nTodos passaram.');
   process.exit(falhas ? 1 : 0);
