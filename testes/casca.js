@@ -3522,6 +3522,68 @@ var TESTES = {
       await a.ctx.close();
     }
   },
+  /* O voltar do celular no meio de um preenchimento (25/12/2026): pergunta antes de sair, duas vezes seguidas não sai,
+     e o que foi preenchido volta ao abrir de novo, inclusive pelo atalho Segurança do Início. */
+  T129_voltar_no_meio_da_inspecao_pergunta_e_nada_se_perde: async function () {
+    var a = await sqpAbrir(), p = a.page;
+    var noSqp = function () { return p.evaluate(function () { return location.pathname.indexOf('/blocos/seguranca/') >= 0 && S.tela === 'sqp' ? S.form.equipe : ''; }); };
+    var segurancaDoInicio = async function () {
+      await p.waitForURL(/index\.html$/); await esperarTexto(p, 'Acesso rápido'); await p.click('#atalhos [data-atalho="inicio"]');
+      await sqpEsperar(p, 'o bloco reabrir', function () { return typeof S !== 'undefined' && !!S.pacote && S.sessaoOk; });
+    };
+    await p.goto(base + '/index.html'); await segurancaDoInicio();
+    await p.click('[data-acao="abrir"][data-tela="sqp"]');
+    await p.fill('[data-campo="equipe"]', 'EQ-TESTE'); await p.fill('[data-campo="local"]', 'Rua de teste'); await p.waitForTimeout(600);
+    await p.goBack(); await p.waitForSelector('#casca-sair');
+    await p.goBack(); await p.waitForTimeout(500);
+    afirmar(await noSqp() === 'EQ-TESTE' && await p.isVisible('#casca-sair'), 'duas voltas seguidas: segue na inspeção, com a pergunta');
+    await p.click('[data-sair="nao"]');
+    afirmar(!(await p.$('#casca-sair')) && await noSqp() === 'EQ-TESTE', 'continuar aqui fecha a pergunta');
+    await p.goBack(); await p.click('[data-sair="sim"]');
+    await segurancaDoInicio();
+    afirmar(await noSqp() === 'EQ-TESTE', 'a inspeção volta pelo atalho Segurança');
+    /* A inspeção inteira, com as fotos, e o sinal caindo antes do voltar. */
+    await sqpPreencher(p, {}); await p.waitForTimeout(700);
+    var retrato = function () { return p.evaluate(function () { return SEG_BANCO.listar('fotos').then(function (l) { return { form: JSON.stringify([S.form.id, S.form.etapa, S.form.equipe, S.form.r, S.form.o, S.form.irr, S.form.fotos]), fotos: l.map(function (x) { return x.id; }).sort().join() }; }); }); };
+    var antes = await retrato();
+    await a.ctx.setOffline(true);
+    await p.goBack(); await p.click('[data-sair="sim"]');
+    await p.waitForURL(/index\.html$/); await esperarTexto(p, 'Acesso rápido'); await p.click('#atalhos [data-atalho="inicio"]');
+    await sqpEsperar(p, 'o rascunho voltar sem sinal', function () { return typeof S !== 'undefined' && S.tela === 'sqp' && !!S.form; });
+    var depois = await retrato();
+    afirmar(antes.fotos && depois.fotos === antes.fotos && depois.form === antes.form, 'respostas e fotos voltam iguais: ' + antes.fotos + ' x ' + depois.fotos);
+  },
+  T130_voltar_no_lancamento_do_financeiro_pergunta_e_sem_nada_preenchido_sai_direto: async function () {
+    var FIN = { modulo: 'FINANCEIRO', nome: 'Prestar contas', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
+    var caixa = { id: 'CX-1', tipo: 'Viagem', mes: '2026-11', aprovado: '100,00', prestado: '0,00', saldo: '100,00', prazo: '', atrasado: false, status: 'A', statusTexto: 'Aberto', podePrestar: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [FIN] }), a = await abrir(x.L, { servidor: S }), p = a.page;
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sf-1', valeAte: Date.now() + 6 * 36e5 };
+      if (c.acao === 'meusCaixas') return { ok: true, itens: [caixa] };
+      if (c.acao === 'caixa') return { ok: true, caixa: caixa, linhas: [], foraDoPrevisto: null };
+      if (c.acao === 'classificacoes') return { ok: true, itens: [{ id: 'CXC001', nome: 'Combustível', grupo: '', dica: '' }] };
+      if (c.acao === 'guardarFoto') return { ok: true, link: 'https://servidor.teste.invalid/financeiro/api/comprovante/abc1', nome: 'foto.jpg' };
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    var lancar = async function () { await p.click('#atalhos [data-atalho="prestar"]'); await p.waitForURL(/\/blocos\/financeiro\//); await esperarTexto(p, 'Nova despesa'); };
+    await lancar();
+    await p.click('[data-campo="valor"]'); await p.goBack(); await p.waitForURL(/index\.html$/);
+    await lancar();
+    await p.fill('[data-campo="valor"]', '10,00'); await p.fill('[data-campo="fornecedor"]', 'Posto Teste');
+    await p.evaluate(function () {
+      var c = document.createElement('canvas'); c.width = 20; c.height = 20; c.getContext('2d').fillRect(0, 0, 20, 20);
+      return new Promise(function (ok) { c.toBlob(function (b) { tirarFoto(new File([b], 'f.jpg', { type: 'image/jpeg' })); ok(); }, 'image/jpeg'); });
+    });
+    await p.waitForFunction(function () { return F.fotos.length === 1 && !!F.fotos[0].link; });
+    await p.goBack(); await p.waitForSelector('#casca-sair');
+    await p.goBack(); await p.waitForTimeout(500);
+    afirmar(await p.isVisible('#casca-sair') && /blocos\/financeiro/.test(p.url()), 'duas voltas seguidas: segue no lançamento');
+    await p.click('[data-sair="sim"]'); await p.waitForURL(/index\.html$/);
+    await lancar();
+    afirmar(await p.inputValue('[data-campo="fornecedor"]') === 'Posto Teste' && await p.inputValue('[data-campo="valor"]') === '10,00', 'o lançamento volta ao abrir de novo');
+    afirmar(await p.evaluate(function () { return F.fotos.length === 1 && /abc1$/.test(F.fotos[0].link); }), 'a foto do comprovante volta junto');
+  },
   T96_seguranca_a_foto_pronta_nao_tira_o_cursor: async function () {
     var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
     var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;

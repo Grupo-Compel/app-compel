@@ -503,6 +503,46 @@ function cascaDesenharBarra() {
   if (aberta && !cx) { cx = document.createElement('div'); cx.id = 'casca-ajuda'; cx.className = 'aviso info'; cx.style.margin = '12px 12px 0'; el.parentNode.insertBefore(cx, el.nextSibling); }
   if (cx) { if (aberta) cx.textContent = cascaBarra.ajuda; else cx.parentNode.removeChild(cx); }
 }
+/* O VOLTAR DO CELULAR NO MEIO DE UM PREENCHIMENTO (25/12/2026): o primeiro toque na tela do bloco cria um degrau no
+   histórico; o voltar cai nele, e com algo preenchido a casca pergunta antes de sair. O degrau é reposto a cada volta,
+   então apertar duas vezes não fecha o App. Sem nada preenchido, sai no mesmo toque, como antes. Só a Segurança guarda
+   o rascunho também com o App fechado; nos outros a pergunta não promete isso. */
+function cascaVigiarSaida(id) {
+  var mexeu = false, saindo = false, caixa = null;
+  function preenchido() {
+    var c = document.getElementById('corpo');
+    if (!c || !c.querySelector('input:not([type=file]):not([type=hidden]),textarea,[data-acao^="salvar"],[data-acao="etapaSeguir"]')) return false;
+    // Da segunda etapa em diante (a revisão não tem campo nenhum) já há coisa preenchida.
+    if (c.querySelector('[data-acao="etapaVoltar"],input[type=checkbox]:checked,input[type=radio]:checked,.chip.ativo')) return true;
+    return [].some.call(c.querySelectorAll('input:not([type=file]):not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=date]):not([type=time]),textarea'), function (e) { return e.value.trim() !== ''; });
+  }
+  function degrau() { try { if (!(history.state && history.state.saida)) history.pushState({ saida: true }, ''); } catch (e) { /* vigia: sem histórico, o voltar sai direto, como antes */ } }
+  function tocou(ev) { if (ev.isTrusted && ev.target.closest && ev.target.closest('#corpo')) { mexeu = true; degrau(); } }
+  document.addEventListener('click', tocou, true);
+  document.addEventListener('input', tocou, true);
+  function fechar() { if (caixa) caixa.parentNode.removeChild(caixa); caixa = null; }
+  function perguntar() {
+    if (caixa) return;
+    caixa = document.createElement('div'); caixa.id = 'casca-sair';
+    caixa.setAttribute('role', 'alertdialog'); caixa.setAttribute('aria-modal', 'true');
+    caixa.style.cssText = 'position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.55)';
+    caixa.innerHTML = '<div class="cartao" style="max-width:360px;width:100%;margin:0"><p style="margin:0 0 8px"><b>Sair sem enviar?</b></p><p style="margin:0 0 12px"></p>' +
+      '<button type="button" class="btn" data-sair="nao">Continuar aqui</button><button type="button" class="btn fantasma" data-sair="sim" style="margin-top:8px">Sair</button></div>';
+    caixa.querySelectorAll('p')[1].textContent = id === 'seguranca' ? 'O que você já preencheu fica guardado neste celular.' : 'O que você preencheu e não enviou pode se perder.';
+    caixa.addEventListener('click', function (ev) {
+      var q = ev.target.getAttribute('data-sair'); if (!q) return;
+      fechar(); if (q === 'sim') { saindo = true; history.go(-2); }
+    });
+    document.body.appendChild(caixa);
+  }
+  window.addEventListener('popstate', function () {
+    if (saindo || (history.state && history.state.saida)) return;
+    if (mexeu && preenchido()) { degrau(); return perguntar(); }
+    saindo = true; history.back();
+  });
+  // A volta pela memória do navegador traz a página como estava: a vigia recomeça.
+  window.addEventListener('pageshow', function (ev) { if (ev.persisted) { saindo = false; fechar(); } });
+}
   function exigir() { if (!estado.pessoa) throw new Error('Casca.iniciar ainda não terminou'); }
   // O que a tela do bloco recebe de volta de um servidor: nunca a sessão nem o token, que ficam com a casca.
   function semSegredos(r) { var c = Object.assign({}, r || {}); delete c.sessao; delete c.token; return c; }
@@ -523,6 +563,7 @@ function cascaDesenharBarra() {
         estado.guardada = p; estado.pessoa = cascaPessoaParaBloco(p);
         cascaLer('relatoLigado').then(function (v) { cascaBarra.relato = v === true; cascaDesenharBarra(); }, function () { });
         cascaDesenharBarra();
+        cascaVigiarSaida(id);
         var c = cascaContextoDaPagina(); estado.de = c.de;
         // A tela do bloco é onde a equipe passa o dia: o sinal que volta com ela aberta manda o que espera, sem depender
         // do Android acordar o app (no iPhone, ele não acorda).

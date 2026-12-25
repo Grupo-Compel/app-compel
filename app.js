@@ -1220,7 +1220,9 @@ function abrirAtalho(id, atalho) {
   /* O `toque` muda a cada toque no cartão e fica igual quando o navegador reabre a página morta (a câmera mata a página no
      Android e o navegador a restaura com o MESMO endereço). O bloco compara com o do rascunho e sabe se é restauração ou
      toque novo, sem depender de o celular contar a reabertura como recarga (carta nº 29 da Segurança, 16/11/2026). */
-  location.href = b.entrada + '#ctx=' + cascaB64Url(JSON.stringify({ abrir: atalho, toque: Date.now() }));
+  /* O atalho que só abre o módulo ("inicio") vai sem contexto, como o cartão: com ele o bloco apagava o preenchimento
+     pela metade, e a pessoa que voltava do meio de uma inspeção perdia tudo ao tocar em Segurança (25/12/2026). */
+  location.href = atalho === 'inicio' ? b.entrada : b.entrada + '#ctx=' + cascaB64Url(JSON.stringify({ abrir: atalho, toque: Date.now() }));
 }
 function telaAvisos() {
   var p = pessoaAtual(), h = '<p class="etiqueta n-secao app-sem-margem">Avisos</p>' + mensagens() + htmlDaNotificacao(true);
