@@ -1,6 +1,8 @@
 {
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
+    { "titulo": "App 1.34.5 · 25/12/2026", "itens": [
+      "No veículo retido, o App mostra quem marcou para manter retido e quando." ] },
     { "titulo": "App 1.34.4 · 25/12/2026", "itens": [
       "Quem pode liberar veículo retido passa a ver o aviso no App e decide por lá: liberar ou manter retido. Aparece quando o sistema da Segurança ligar.",
       "O texto do relato não se perde mais no voltar do celular.",

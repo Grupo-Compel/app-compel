@@ -1332,6 +1332,11 @@ function diaEHora(iso) {
   function dois(n) { return (n < 10 ? '0' : '') + n; }
   return dois(d.getDate()) + '/' + dois(d.getMonth() + 1) + ' às ' + dois(d.getHours()) + 'h' + dois(d.getMinutes());
 }
+/* A última decisão de "manter retido", para quem abre depois não decidir às cegas. Servidor sem o campo: nada aparece. */
+function quemManteve(x) {
+  var m = x.mantido; if (!m) return '';
+  return '<p class="app-texto app-mantido">Mantido retido' + (m.quem ? ' por ' + esc(m.quem) : '') + (diaEHora(m.em) ? ' em ' + diaEHora(m.em) : '') + '.</p>';
+}
 function atalhoDosRetidos(n) {
   return '<button type="button" class="app-atalho" id="atalhoRetidos" data-acao="verRetidos"' + (E.ocupado ? ' disabled' : '') + '><span class="app-atalho-numero" aria-label="' + n + ' pendente(s)">' + (n > 99 ? '99+' : n) + '</span>' +
     '<span class="app-atalho-icone" aria-hidden="true">🚚</span><span class="app-atalho-nome">Veículos retidos</span><span class="app-atalho-de">Liberar ou manter</span></button>';
@@ -1360,6 +1365,7 @@ function telaRetidos() {
     var andou = x.rodouRetida;
     return '<div class="cartao app-retido"><b class="app-titulo">' + tituloDoRetido(x) + '</b><p class="app-texto">' + esc(x.itens) + '</p>' +
       (diaEHora(x.retidaEm) ? '<span class="app-data">Retido em ' + diaEHora(x.retidaEm) + '</span>' : '') +
+      quemManteve(x) +
       (andou ? '<div class="aviso atencao app-rodou">Rodou retido em ' + esc(brDe(andou.em).slice(0, 5)) + (andou.fonte === 'PORTARIA' ? ' (portaria).' : ' (abastecimento).') + '</div>' : '') +
       '<button type="button" class="btn secundario" data-acao="verRetido" data-id="' + esc(x.id) + '">Ver o caso</button></div>';
   }).join('');
@@ -1388,7 +1394,7 @@ function telaRetido() {
   var c = retidosDaPessoa().caso, travado = E.ocupado || !comSinal() ? ' disabled' : '';
   return '<div class="conteudo"><p class="etiqueta n-secao app-sem-margem">' + tituloDoRetido(x) + '</p>' + (comSinal() ? '' : '<div class="aviso atencao">Sem sinal: decidir precisa de sinal.</div>') +
     '<div class="cartao app-retido">' + (c.foto ? '<img class="app-retido-foto" id="retidoFoto" src="' + esc(c.foto) + '" alt="Foto do item">' : x.temFoto ? '<p class="app-data" id="retidoSemFoto">' + esc(c.semFoto || 'Buscando a foto…') + '</p>' : '') +
-    '<b>' + esc(x.itens) + '</b><p class="app-texto">Checklist veicular' + (x.quem ? ' · ' + esc(x.quem) : '') + (diaEHora(x.retidaEm) ? ' ' + diaEHora(x.retidaEm) : '') + '</p></div>' +
+    '<b>' + esc(x.itens) + '</b><p class="app-texto">Checklist veicular' + (x.quem ? ' · ' + esc(x.quem) : '') + (diaEHora(x.retidaEm) ? ' ' + diaEHora(x.retidaEm) : '') + '</p>' + quemManteve(x) + '</div>' +
     '<div class="cartao">' + mensagens() + '<label class="app-ciencia"><input type="checkbox" id="retidoCiencia"' + (c.ciencia ? ' checked' : '') + '><span>Declaro que sei do risco de liberar o veículo antes do reparo concluído e assumo a responsabilidade pela liberação.</span></label>' +
     '<div class="campo"><label for="retidoMotivo">Por que está liberando ou mantendo?</label><textarea id="retidoMotivo" rows="3" class="app-texto-longo">' + esc(c.motivo) + '</textarea></div>' +
     '<button type="button" class="btn" data-acao="liberarRetido"' + travado + '>Liberar veículo</button><button type="button" class="btn secundario" data-acao="manterRetido"' + travado + '>Manter retido</button></div></div>';
@@ -1413,6 +1419,7 @@ function decidirRetido(liberar) {
     R.versao = (R.versao || 0) + 1; R.buscando = false;
     if (liberar) R.itens = R.itens.filter(function (i) { return i.id !== x.id; });
     R.caso = null;
+    R.quando = 0; // busca de novo: o "mantido por quem" vem do servidor
     irPara('retidos', liberar ? 'Veículo ' + x.placa + ' liberado.' : 'Registrado: o veículo ' + x.placa + ' continua retido.');
   });
 }

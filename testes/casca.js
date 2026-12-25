@@ -4098,6 +4098,7 @@ TESTES.T131_veiculo_retido_avisa_libera_e_mantem = async function () {
         decisoes.push({ acao: c.acao, id: c.idRetencao, motivo: c.motivo, ciencia: c.ciencia, sessao: c.sessao });
         // Como o servidor da Segurança: o liberado sai da lista, o mantido continua nela.
         if (c.acao === 'liberarRetido') itens = itens.filter(function (i) { return i.id !== c.idRetencao; });
+        else itens = itens.map(function (i) { return i.id === c.idRetencao ? Object.assign({}, i, { mantido: { quem: 'Outra Pessoa Inventada', em: '2026-12-25T12:10:00.000Z' } }) : i; });
         return { ok: true };
       }
       return { ok: true };
@@ -4120,6 +4121,9 @@ TESTES.T131_veiculo_retido_avisa_libera_e_mantem = async function () {
     await p.click('[data-acao="verRetido"][data-id="r2"]');
     await p.fill('#retidoMotivo', 'Aguardando a peça do freio chegar.');
     await p.click('[data-acao="manterRetido"]'); await esperarTexto(p, 'continua retido'); await esperarTexto(p, 'Veículos retidos (1)');
+    // Quem manteve e quando, na lista e no caso (campo "mantido" do servidor).
+    await esperarTexto(p, 'Mantido retido por Outra Pessoa Inventada em 25/12');
+    await p.click('[data-acao="verRetido"][data-id="r2"]'); await esperarTexto(p, 'Mantido retido por Outra Pessoa Inventada em 25/12'); await p.goBack(); await esperarTexto(p, 'Veículos retidos (1)');
     afirmar(decisoes.length === 2 && decisoes[0].acao === 'liberarRetido' && decisoes[0].id === 'r1' && decisoes[0].ciencia === true && decisoes[0].sessao === 'sg-ana', 'a liberação leva a declaração e a sessão: ' + JSON.stringify(decisoes));
     afirmar(decisoes[1].acao === 'manterRetido' && decisoes[1].id === 'r2' && decisoes[1].motivo.indexOf('peça') >= 0, 'o manter também é gravado, com o motivo');
     await p.click('[data-acao="verRetido"][data-id="r2"]'); await p.goBack(); await esperarTexto(p, 'Veículos retidos (1)');
