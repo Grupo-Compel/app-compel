@@ -36,6 +36,9 @@
   .topo .app-relatar, .topo .app-ajudar { flex: 0 0 auto; width: 44px; padding: 0; margin-right: 10px; font-size: 22px; font-weight: 700; line-height: 1; }
   /* O "?" é o irmão do "!": mesmo tamanho, e fica branco com letra grafite enquanto a ajuda está aberta (24/11/2026). */
   .topo .app-ajudar[aria-expanded="true"] { background: #fff; color: #231F20; }
+  /* Em 360 e 375 a marca, o "?", o "!" e o "Com sinal" passavam da largura, e a tela inteira rolava de lado (volta
+     completa, 25/12/2026). A marca encolhe; os botões ficam com os 44 px do toque. */
+  @media (max-width: 420px) { .topo .marca-svg { height: 30px; width: 132px; flex: 0 0 132px; } .topo .app-relatar, .topo .app-ajudar { margin-right: 6px; } }
   .topo .app-relatar:focus-visible, .topo .app-ajudar:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .app-texto-longo { width: 100%; box-sizing: border-box; padding: 12px 14px; border: 1.5px solid var(--linha); border-radius: var(--raio-p);
     font: 17px 'Inter', sans-serif; color: var(--tinta); resize: vertical; }

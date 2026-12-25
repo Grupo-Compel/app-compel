@@ -3510,6 +3510,18 @@ var TESTES = {
     afirmar(p.url().indexOf(base) === 0, 'o voltar saiu do App: ' + p.url());
     await a.ctx.close();
   },
+  T128_o_cabecalho_com_o_relato_cabe_em_360_e_375: async function () {
+    for (var w of [360, 375]) {
+      var x = loginComAna(), a = await abrir(x.L, { largura: w }), p = a.page;
+      await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
+      var d = await p.evaluate(function () {
+        document.getElementById('botaoRelato').classList.remove('oculto');   // com o login de verdade o "!" aparece
+        return { sw: document.documentElement.scrollWidth, fim: document.getElementById('sinal').getBoundingClientRect().right };
+      });
+      afirmar(d.sw <= w && d.fim <= w, 'em ' + w + ' o cabeçalho passa: página ' + d.sw + ', "Com sinal" até ' + Math.round(d.fim));
+      await a.ctx.close();
+    }
+  },
   T96_seguranca_a_foto_pronta_nao_tira_o_cursor: async function () {
     var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
     var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;
