@@ -1309,7 +1309,7 @@ var TESTES = {
     afirmar((await oQueEstaGuardado(p)).indexOf('Ana') >= 0, 'quem desiste não perde nada');
     await a.ctx.close();
   },
-  /* Carta 2455 L2: o aviso de lançamento parado fica sete dias depois do prazo, e não para sempre. */
+  /* Carta 2455 L2: o aviso de lançamento parado fica sete dias, e não para sempre. Carta 2475: contados de quando ele aparece. */
   T122_o_aviso_da_saida_vencida_sai_depois_de_sete_dias: async function () {
     var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
     var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;
@@ -1320,13 +1320,17 @@ var TESTES = {
     await p.evaluate(function () { return SEG_BANCO.gravar('registros', { id: 'parado', estado: 'guardado', guardadoEm: new Date().toISOString(), tipo: 'epi', carimbo: { feitoPor: { matricula: '99901' } }, itens: [] }); });
     await p.goto(base + '/index.html'); await p.waitForFunction(function () { return !!CASCA_ENVIOS.seguranca; });
     await p.click('[data-aba="perfil"]'); await p.click('[data-acao="sair"]');
-    async function comPrazoHa(dias) {
-      await p.evaluate(function (d) { return cascaGravar('saida', { '99901': { ate: Date.now() - d * 864e5, vencida: true } }); }, dias);
+    async function reabrir(marca) {
+      await p.evaluate(function (m) { return cascaGravar('saida', { '99901': m }); }, marca);
       await p.reload(); await p.waitForSelector('#corpo .cartao'); await p.waitForTimeout(800);
       return !!(await p.$('#avisoSaida'));
     }
-    afirmar(await comPrazoHa(6), 'no sexto dia o aviso ainda aparece');
-    afirmar(!(await comPrazoHa(8)), 'no oitavo dia o aviso saiu');
+    var dia = 864e5, agora = Date.now();
+    afirmar(await reabrir({ ate: agora - 30 * dia, vencida: true }), 'celular que ficou um mês parado ainda mostra o aviso');
+    var anotado = await p.evaluate(function () { return cascaLer('saida').then(function (s) { return s['99901'].avisadoEm; }); });
+    afirmar(anotado >= agora, 'a primeira vez que apareceu fica anotada: ' + anotado);
+    afirmar(await reabrir({ ate: agora - 30 * dia, vencida: true, avisadoEm: agora - 6 * dia }), 'no sexto dia o aviso ainda aparece');
+    afirmar(!(await reabrir({ ate: agora - 30 * dia, vencida: true, avisadoEm: agora - 8 * dia })), 'no oitavo dia o aviso saiu');
     afirmar(await p.evaluate(function () { return cascaLer('saida').then(function (s) { return !!s['99901']; }); }), 'a marca do que ficou continua guardada');
     await a.ctx.close();
   },
@@ -3483,6 +3487,18 @@ var TESTES = {
     var certo = JSON.stringify({ P: 'troca de poste', T: 'laudo vencido', BO: 'Não', BP: 'motivo inventado', V: ['Sim'], X: 'Não', AO: 'Sim', AX: 'Sim', irregularidades: [{ AP: ['EPI'], AS: 'Não - previsão em até 10 dias', AU: 'Não' }] });
     afirmar(veio === certo, 'as respostas vão no registro: ' + veio);
     afirmar(i.irregularidades.length === 1 && i.irregularidades[0].sqp === undefined, 'a irregularidade vai sem o rascunho das perguntas');
+    await a.ctx.close();
+  },
+  /* Pedido 767 (decisão 30): o "mandar para a área decidir" não decide cobrança; o App diz o mesmo que o site. */
+  T126_seguranca_vale_aparece_como_a_area_decidir: async function () {
+    var a = await sqpAbrir(function () { return null; }), p = a.page;
+    var rotulo = await p.evaluate(function () {
+      S.pacote.irregularidades = [{ i: 'IRR-1', s: 'VALE', o: 'blitz', d: hoje(), b: 'DOU', v: 'Item inventado' }];
+      S.tela = 'irregularidades'; S.form = null; desenhar();
+      S.form.aberta = 'IRR-1'; desenhar();
+      return document.querySelector('.seg-irr-ficha').textContent;
+    });
+    afirmar(/Com a área para decidir/.test(rotulo) && !/Fechada com vale/.test(rotulo), 'rótulo: ' + rotulo);
     await a.ctx.close();
   },
   T96_seguranca_a_foto_pronta_nao_tira_o_cursor: async function () {

@@ -758,10 +758,20 @@ function enviarOQueEspera(motivo) {
   });
 }
 /* Quem tirou os dados e passou do prazo: a tela de entrada avisa que ficou lançamento, sem dizer de quem. Sete dias depois o
-   aviso sai, para não ficar para sempre na frente de outras pessoas (carta 2455 L2; Linha, 24/12/2026). O lançamento fica. */
+   aviso sai, para não ficar para sempre na frente de outras pessoas (carta 2455 L2; Linha, 24/12/2026). O lançamento fica.
+   Os sete dias contam de quando o aviso aparece: celular parado por mais tempo ainda o mostra (carta 2475). */
 var DIAS_DO_AVISO_DA_SAIDA = 7;
 function saidaVencida() {
-  return Object.keys(E.saida || {}).some(function (m) { return E.saida[m].vencida && Date.now() - E.saida[m].ate < DIAS_DO_AVISO_DA_SAIDA * 864e5; });
+  return Object.keys(E.saida || {}).some(function (m) {
+    var s = E.saida[m];
+    return s.vencida && (!s.avisadoEm || Date.now() - s.avisadoEm < DIAS_DO_AVISO_DA_SAIDA * 864e5);
+  });
+}
+function anotarAvisoDaSaida() {
+  Object.keys(E.saida || {}).forEach(function (m) {
+    var s = E.saida[m];
+    if (s.vencida && !s.avisadoEm) { s.avisadoEm = Date.now(); cascaMudarSaida(m, s); }
+  });
 }
 function lerSaidas() {
   return cascaConcluirSaidas().then(function (s) {
@@ -1071,6 +1081,7 @@ function telaEntrar() {
   var ja = Object.keys(E.pessoas).map(function (k) { return { chave: k, p: E.pessoas[k] }; })
     .sort(function (a, b) { return String(a.p.nome).localeCompare(String(b.p.nome)); });
   var comNome = E.escolhida && E.pessoas[E.escolhida], h = '';
+  if (saidaVencida()) anotarAvisoDaSaida();
   if (saidaVencida()) h += '<div class="aviso erro" id="avisoSaida">Há lançamento por enviar neste celular que o App não consegue mais enviar sozinho. Se for seu, entre com sinal para enviar.</div>';
   if (ja.length) {
     h += '<p class="etiqueta app-rotulo">Já entraram neste celular</p><div class="app-pessoas">' + ja.map(function (x) {
