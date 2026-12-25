@@ -13,7 +13,7 @@
 
 var DIAS_ATE_CONVIDAR_DE_NOVO = 7;
 /* Para qual pessoa o login já foi perguntado, o que ele disse e em que pé este aparelho está. */
-var NOTIF = { de: null, ligado: false, chave: '', estado: '', guardado: { adiado: {}, ativou: {} }, abrir: null };
+var NOTIF = { de: null, ligado: false, chave: '', estado: '', inscrito: '', guardado: { adiado: {}, ativou: {} }, abrir: null };
 
 function appInstalado() { return navigator.standalone === true || !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches); }
 function temPush() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
@@ -47,7 +47,11 @@ function verEstadoDaNotificacao(chave) {
   if (Notification.permission === 'denied') { NOTIF.estado = 'bloqueado'; return Promise.resolve(); }
   return inscricaoDoAparelho().then(function (sub) {
     var ativou = !!NOTIF.guardado.ativou[chave];
-    if (Notification.permission === 'granted' && ativou) { NOTIF.estado = 'ligado'; return inscrever(); }
+    if (Notification.permission === 'granted' && ativou) {
+      NOTIF.estado = 'ligado';
+      // Uma vez por entrada: cada ida ao Início gravava a mesma inscrição de novo no servidor (carta 2446).
+      return sub && NOTIF.inscrito === chave + '|' + sub.endpoint ? null : inscrever();
+    }
     NOTIF.estado = 'convite';
     // A inscrição que está no aparelho é de outra pessoa (ela saiu sem sinal, ou o dia virou): esta não a herda.
     if (sub && !ativou) return sub.unsubscribe().catch(function () { });
@@ -61,7 +65,7 @@ function chaveEmBytes(b64) {
 }
 /* Inscreve o aparelho (ou reaproveita a inscrição) e conta ao login de quem é. */
 function inscrever() {
-  var p = pessoaAtual(), sessao = p && p.sessao;
+  var p = pessoaAtual(), sessao = p && p.sessao, chave = E.atual && E.atual.chave;
   return navigator.serviceWorker.ready.then(function (r) {
     return r.pushManager.getSubscription().then(function (sub) {
       return sub || r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chaveEmBytes(NOTIF.chave) });
@@ -69,6 +73,7 @@ function inscrever() {
   }).then(function (sub) {
     return postarAoLogin({ acao: 'inscreverNotificacao', sessao: sessao, inscricao: sub.toJSON() }).then(function (resp) {
       if (!resp || resp.ok !== true) throw new Error((resp && resp.erro) || 'O login não aceitou a inscrição.');
+      NOTIF.inscrito = chave + '|' + sub.endpoint;
     });
   });
 }
@@ -101,7 +106,7 @@ function adiarConvite() {
    aparelho desfaz a inscrição sozinho e o servidor a apaga quando o envio for recusado. */
 function desligarNotificacao(esquecer) {
   var p = pessoaAtual(), chave = E.atual && E.atual.chave, sessao = p && p.sessao;
-  NOTIF.de = null; NOTIF.estado = ''; NOTIF.abrir = null;
+  NOTIF.de = null; NOTIF.estado = ''; NOTIF.abrir = null; NOTIF.inscrito = '';
   if (esquecer && chave) { delete NOTIF.guardado.ativou[chave]; delete NOTIF.guardado.adiado[chave]; gravarNotif(); }
   inscricaoDoAparelho().then(function (sub) {
     if (!sub) return null;
