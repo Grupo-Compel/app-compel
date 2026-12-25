@@ -14,7 +14,7 @@
  */
 'use strict';
 
-var VERSAO_APP = '1.34.0 (24/12/2026)';
+var VERSAO_APP = '1.34.1 (24/12/2026)';
 var CASCA_BANCO = 'app-compel-casca';    // o banco da casca; o de cada bloco é do bloco, e a casca nunca o apaga
 var FUSO_PADRAO = 'America/Sao_Paulo';   // pessoa sem base cai aqui (carta nº 9 do Núcleo): é o fuso que termina o dia primeiro
 var CASCA_ESPERA_DO_ENVIO_MS = 90000;    // o mesmo do campo/: o Apps Script frio com foto passa de 30 s em rede fraca
@@ -222,7 +222,13 @@ function cascaComTrava(nome, faz) {
    É a `sessaoDe` do campo/ (5d), passada para a casca (FRONTEIRA §5.5): no celular da equipe, cada registro sobe com a
    sessão de quem o fez, e não com a de quem está no celular agora. Guardada pela matrícula, nunca pelo CPF. */
 function cascaSessaoDoBloco(id, matricula) {
-  return cascaLer('sessoes:' + id).then(function (s) { var x = (s || {})[cascaMatricula(matricula)]; return x && x.sessao || ''; });
+  var m = cascaMatricula(matricula);
+  return Promise.all([cascaLer('sessoes:' + id), cascaLer('saida')]).then(function (v) {
+    var x = (v[0] || {})[m], fora = (v[1] || {})[m];
+    // Quem tirou os dados só tem sessão para enviar o que faltava, e só até o prazo dela.
+    if (fora && (fora.ate <= Date.now() || cascaVenceu(x && x.validaAte))) return '';
+    return x && x.sessao || '';
+  });
 }
 function cascaGuardarSessaoDoBloco(id, matricula, sessao, validaAte) {
   return cascaLer('sessoes:' + id).then(function (s) {
@@ -249,6 +255,53 @@ function cascaEsquecerSessoes(matricula) {
   return Promise.all(cascaBlocos().map(function (b) {
     return cascaLer('sessoes:' + b.id).then(function (s) { if (s && s[m]) { delete s[m]; return cascaGravar('sessoes:' + b.id, s); } });
   }));
+}
+
+/* "TIRAR MEUS DADOS" COM LANÇAMENTO POR ENVIAR (Linha, 24/12/2026). A sessão da pessoa em cada bloco fica SÓ para o
+   envio: ela já não está em `pessoas`, então tela nenhuma abre com essa sessão. Vale 24 horas ou até a sessão vencer, o
+   que vier antes. Enviado tudo, o resto sai sozinho. Passado o prazo, a sessão sai e o lançamento continua guardado até a
+   própria pessoa entrar. A marca é por matrícula, sem nome. */
+var CASCA_PRAZO_DA_SAIDA = 24 * 36e5;
+function cascaVenceu(validaAte) {
+  var t = typeof validaAte === 'number' ? validaAte : Date.parse(validaAte || '');
+  return !isNaN(t) && t <= Date.now();
+}
+function cascaMudarSaida(matricula, valor) {
+  var m = cascaMatricula(matricula);
+  return cascaLer('saida').then(function (s) {
+    s = s || {};
+    if (valor) s[m] = valor; else if (s[m]) delete s[m]; else return null;
+    return cascaGravar('saida', s);
+  });
+}
+/* O que a casca guarda da pessoa por matrícula, fora a sessão: os atalhos e os números do Início. */
+function cascaEsquecerResumos(matricula) {
+  var m = cascaMatricula(matricula);
+  return Promise.all(['atalhos', 'resumos'].map(function (chave) {
+    return cascaLer(chave).then(function (t) {
+      var mudou = false;
+      Object.keys(t || {}).forEach(function (id) { if (t[id] && t[id][m] !== undefined) { delete t[id][m]; mudou = true; } });
+      return mudou ? cascaGravar(chave, t) : null;
+    });
+  }));
+}
+/* Chamada depois de cada envio (na tela e em segundo plano). Devolve as saídas que ainda esperam. */
+function cascaConcluirSaidas() {
+  return cascaLer('saida').then(function (s) {
+    var mats = Object.keys(s || {});
+    if (!mats.length) return {};
+    return Promise.all(cascaBlocos().filter(function (b) { return b.envia; }).map(function (b) { return cascaPendentes(b.id); })).then(function (v) {
+      // Bloco que não soube contar (envio não carregado) conta como "ainda há": na dúvida, nada se dá por enviado.
+      var tudoEnviado = v.every(function (n) { return n === 0; });
+      return mats.reduce(function (fila, m) {
+        return fila.then(function () {
+          if (tudoEnviado) return Promise.all([cascaEsquecerSessoes(m), cascaEsquecerNosBlocos(m), cascaEsquecerResumos(m)]).then(function () { delete s[m]; return cascaMudarSaida(m, null); });
+          if (s[m].ate <= Date.now() && !s[m].vencida) { s[m].vencida = true; return cascaEsquecerSessoes(m).then(function () { return cascaMudarSaida(m, s[m]); }); }
+          return null;
+        });
+      }, Promise.resolve()).then(function () { return s; });
+    });
+  });
 }
 
 /* ---------- o envio de cada bloco ----------
@@ -281,7 +334,7 @@ function cascaEnviar(id, enviadoPor) {
       if (r.ocupado) return r;
       var estado = { quando: new Date().toISOString(), enviadoPor: enviadoPor || '', enviados: +r.enviados || 0, pendentes: r.pendentes,
                      erro: r.erro || '', enderecoMudou: !!r.enderecoMudou, semEndereco: !!r.semEndereco, semRede: !!r.semRede, servidorFora: !!r.servidorFora };
-      return cascaGravar('envio:' + id, estado).then(function () { return r; });
+      return cascaGravar('envio:' + id, estado).then(cascaConcluirSaidas).then(function () { return r; }, function () { return r; });
     });
   });
 }

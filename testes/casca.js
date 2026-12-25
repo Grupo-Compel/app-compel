@@ -1231,6 +1231,129 @@ var TESTES = {
     afirmar(JSON.stringify(await p.evaluate(function () { return window.__esquecidos; })) === '["99901"]', 'o bloco recebe a matrícula de quem saiu');
     await a.ctx.close();
   },
+  /* Linha, 24/12/2026: duas pessoas no mesmo celular. A sessão de quem tirou os dados serve só para enviar o que faltava. */
+  T115_tirar_dados_com_lancamento_por_enviar_nao_deixa_heranca: async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page, quem = 'ss-ana', aceita = false, enviados = [];
+    var bruno = x.L.criar('Bruno Teste Exemplo', { senha: 'senha-do-bruno', fuso: 'America/Campo_Grande', matricula: '99902', modulos: [SEG] });
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: quem, valeAte: new Date(Date.now() + 72 * 36e5).toISOString(), perfil: 'COLABORADOR' };
+      if (c.acao === 'registro') { if (!aceita) return { ok: false, erro: 'depois' }; enviados.push(c.sessao); return { ok: true }; }
+      return { ok: true };
+    };
+    function guardado(chave) { return p.evaluate(function (k) { return cascaLer(k).then(function (v) { return JSON.stringify(v || {}); }); }, chave); }
+    function lancar(id, mat) {
+      return p.evaluate(function (v) {
+        return SEG_BANCO.gravar('registros', { id: v[0], estado: 'guardado', guardadoEm: new Date().toISOString(), tipo: 'epi', carimbo: { feitoPor: { matricula: v[1] } }, itens: [] });
+      }, [id, mat]);
+    }
+    async function sairComPendente() {
+      await p.goto(base + '/blocos/seguranca/index.html'); await p.waitForFunction(function () { return typeof S !== 'undefined' && !!S.pacote; }, null, { timeout: 15000 });
+      await lancar('falta-' + Date.now(), '99901');
+      await p.goto(base + '/index.html'); await p.waitForFunction(function () { return !!CASCA_ENVIOS.seguranca; });
+      var frase = '';
+      p.once('dialog', function (d) { frase = d.message(); d.accept(); });
+      await p.click('[data-aba="perfil"]'); await p.click('[data-acao="esquecer"]');
+      await esperarTexto(p, 'Seus dados saíram deste celular');
+      afirmar(/1 lançamento por enviar.*conecte e espere enviar/.test(frase), 'o aviso diz quantos são e o que fazer: ' + frase);
+    }
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await sairComPendente();
+    afirmar((await guardado('sessoes:seguranca')).indexOf('99901') >= 0, 'a sessão fica para enviar');
+    afirmar((await oQueEstaGuardado(p)).indexOf('Ana Teste') < 0, 'o nome de quem saiu não fica na casca');
+
+    // Outra pessoa entra no mesmo celular: nada de quem saiu aparece nem é usado em nome dela.
+    quem = 'ss-bruno';
+    var antesDoBruno = S.pedidos.length;
+    await entrarCpf(p, formatado(bruno), 'senha-do-bruno'); await esperarTexto(p, 'Olá, Bruno');
+    afirmar((await texto(p, '#corpo')).indexOf('Ana') < 0, 'a tela do Bruno não mostra a Ana');
+    await p.goto(base + '/blocos/seguranca/index.html'); await p.waitForFunction(function () { return typeof S !== 'undefined' && !!S.pacote; }, null, { timeout: 15000 });
+    var usadas = S.pedidos.slice(antesDoBruno).filter(function (q) { return q.acao !== 'registro' && q.sessao === 'ss-ana'; });
+    afirmar(!usadas.length, 'com o Bruno na tela, a sessão de quem saiu só serve ao envio: ' + JSON.stringify(usadas.map(function (q) { return q.acao; })));
+    afirmar((await guardado('sessoes:seguranca')).indexOf('99902') >= 0 && (await p.evaluate(function () { return segConfig('pacote').then(function (k) { return !JSON.stringify(k || {}).includes('99901'); }); })), 'o Bruno tem a sessão dele e não herda pacote da Ana');
+
+    // Voltou a aceitar: o que faltava sobe com a sessão de quem fez, e o resto de quem saiu vai embora sem toque.
+    aceita = true;
+    await p.goto(base + '/index.html');
+    for (var i = 0; i < 100 && (await guardado('sessoes:seguranca')).indexOf('99901') >= 0; i++) await p.waitForTimeout(200);
+    afirmar(enviados.join() === 'ss-ana', 'sobe com a sessão de quem fez: ' + enviados.join());
+    afirmar((await guardado('sessoes:seguranca')).indexOf('99901') < 0, 'enviado tudo, a sessão sai sozinha');
+
+    // Prazo: passadas as 24 horas, a sessão sai, o lançamento fica e a tela de entrada avisa.
+    await p.click('[data-aba="perfil"]'); await p.click('[data-acao="sair"]');
+    aceita = false; quem = 'ss-ana';
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await sairComPendente();
+    await p.evaluate(function () { return cascaLer('saida').then(function (s) { s['99901'].ate = Date.now() - 1000; return cascaGravar('saida', s); }); });
+    afirmar((await p.evaluate(function () { return cascaSessaoDoBloco('seguranca', '99901'); })) === '', 'vencido o prazo, a sessão não serve nem antes de sair');
+    aceita = true;
+    await p.reload(); await p.waitForSelector('#avisoSaida');
+    afirmar((await guardado('sessoes:seguranca')).indexOf('99901') < 0, 'a sessão saiu no prazo');
+    afirmar(enviados.length === 1, 'depois do prazo não sobe sozinho');
+    afirmar((await texto(p, '#avisoSaida')).indexOf('Ana') < 0, 'o aviso não diz de quem é');
+    await p.click('[data-acao="escolher"][data-chave=""]');
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    afirmar((await guardado('saida')).indexOf('99901') < 0, 'a própria pessoa entrou: a marca sai');
+    await a.ctx.close();
+  },
+  /* Carta 2446 L3: se o bloco não sabe contar o que espera, o App pergunta em vez de tratar como zero. */
+  T116_tirar_dados_sem_conseguir_contar_avisa: async function () {
+    var x = loginComAna(), a = await abrir(x.L), p = a.page, frase = '';
+    await entrarCpf(p, x.cpf, 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
+    await p.waitForFunction(function () { return !!CASCA_ENVIOS.exemplo; });
+    await p.evaluate(function () { delete CASCA_ENVIOS.exemplo.pendentes; });
+    p.on('dialog', function (d) { frase = d.message(); d.dismiss(); });
+    await p.click('[data-aba="perfil"]'); await p.click('[data-acao="esquecer"]');
+    await p.waitForTimeout(500);
+    afirmar(/Não consegui conferir se falta enviar/.test(frase), 'devia perguntar quando não sabe contar: ' + JSON.stringify(frase));
+    afirmar((await oQueEstaGuardado(p)).indexOf('Ana') >= 0, 'quem desiste não perde nada');
+    await a.ctx.close();
+  },
+  /* Carta 2455 L2: o aviso de lançamento parado fica sete dias depois do prazo, e não para sempre. */
+  T122_o_aviso_da_saida_vencida_sai_depois_de_sete_dias: async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;
+    S.responder = function (c) { return c.acao === 'sessaoDoNucleo' ? { ok: true, sessao: 'ss-ana', valeAte: new Date(Date.now() + 36e5).toISOString(), perfil: 'COLABORADOR' } : { ok: c.acao !== 'registro' }; };
+    // Um lançamento parado na fila: sem ele a saída se dá por concluída e a marca sai na hora.
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await p.goto(base + '/blocos/seguranca/index.html'); await p.waitForFunction(function () { return typeof S !== 'undefined' && !!S.pacote; }, null, { timeout: 15000 });
+    await p.evaluate(function () { return SEG_BANCO.gravar('registros', { id: 'parado', estado: 'guardado', guardadoEm: new Date().toISOString(), tipo: 'epi', carimbo: { feitoPor: { matricula: '99901' } }, itens: [] }); });
+    await p.goto(base + '/index.html'); await p.waitForFunction(function () { return !!CASCA_ENVIOS.seguranca; });
+    await p.click('[data-aba="perfil"]'); await p.click('[data-acao="sair"]');
+    async function comPrazoHa(dias) {
+      await p.evaluate(function (d) { return cascaGravar('saida', { '99901': { ate: Date.now() - d * 864e5, vencida: true } }); }, dias);
+      await p.reload(); await p.waitForSelector('#corpo .cartao'); await p.waitForTimeout(800);
+      return !!(await p.$('#avisoSaida'));
+    }
+    afirmar(await comPrazoHa(6), 'no sexto dia o aviso ainda aparece');
+    afirmar(!(await comPrazoHa(8)), 'no oitavo dia o aviso saiu');
+    afirmar(await p.evaluate(function () { return cascaLer('saida').then(function (s) { return !!s['99901']; }); }), 'a marca do que ficou continua guardada');
+    await a.ctx.close();
+  },
+  /* Carta 2455 L1: as três proteções da saída. Com um bloco que não sabe contar, a sessão de envio fica (na hora de tirar
+     os dados e depois); e os atalhos e números de quem saiu vão embora, sem tocar nos do colega. */
+  T123_saida_sem_saber_contar_guarda_a_sessao_e_limpa_o_inicio: async function () {
+    var x = loginComAna(), a = await abrir(x.L), p = a.page;
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
+    await p.waitForFunction(function () { return !!CASCA_ENVIOS.exemplo; });
+    function guardado(k) { return p.evaluate(function (c) { return cascaLer(c).then(function (v) { return JSON.stringify(v || {}); }); }, k); }
+    await p.evaluate(function () {
+      delete CASCA_ENVIOS.exemplo.pendentes;
+      var dos2 = { exemplo: { '99901': { n: 1 }, '99902': { n: 2 } } };
+      return Promise.all([cascaGravar('sessoes:exemplo', { '99901': { sessao: 'ss-ana', validaAte: Date.now() + 36e5 } }), cascaGravar('atalhos', dos2), cascaGravar('resumos', dos2)]);
+    });
+    p.once('dialog', function (d) { d.accept(); });
+    await p.click('[data-aba="perfil"]'); await p.click('[data-acao="esquecer"]');
+    await esperarTexto(p, 'Seus dados saíram deste celular');
+    afirmar((await guardado('saida')).indexOf('99901') >= 0 && (await guardado('sessoes:exemplo')).indexOf('99901') >= 0, 'sem saber contar, a sessão de envio fica');
+    await p.evaluate(function () { return cascaConcluirSaidas(); });
+    afirmar((await guardado('sessoes:exemplo')).indexOf('99901') >= 0, '"não sei" não é "enviou tudo"');
+    for (var chave of ['atalhos', 'resumos']) {
+      var t = await guardado(chave);
+      afirmar(t.indexOf('99901') < 0 && t.indexOf('99902') >= 0, chave + ': sai só o de quem tirou os dados: ' + t);
+    }
+    await a.ctx.close();
+  },
   /* Os avisos da pessoa (cartas nº 18 e 19 com o Núcleo, 25/10/2026): só aparecem quando o login os manda, o "lido"
      só onde vier marcavel, e o aviso marcado sai da tela. Sem o campo, nada muda e o "!" não aparece. */
   T40_os_avisos_da_pessoa_e_o_marcar_como_lido: async function () {
@@ -3234,6 +3357,63 @@ var TESTES = {
     afirmar(irr && irr.categoria === 'FROTA' && irr.culpaDoCondutor === 'SIM', 'a área e a culpa vão no item: ' + JSON.stringify(irr));
     await a.ctx.close();
   },
+  /* Pedido 292: marcou problema no último checklist e hoje marca OK, responde antes de salvar; sem sinal também. */
+  T112_seguranca_epi_ja_foi_corrigido: async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;
+    var d = new Date(Date.now() - 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Campo_Grande' });
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'ss-1', valeAte: new Date(Date.now() + 6 * 36e5).toISOString(), perfil: 'COLABORADOR' };
+      if (c.acao === 'pacote') return { ok: true, versao: 'v1', perfil: 'COLABORADOR', pessoa: { funcao: 'Eletricista' }, itensEpi: [{ item: 'Luva de vaqueta', funcoes: [] }, { item: 'Botina', funcoes: [] }], exigencias: { epi: true, luvas: 'NAO', veicular: false }, problemasDeEpi: { '99901': { d: d, itens: ['Luva de vaqueta', 'Botina'], estados: { Botina: 'falta' } } } };
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await p.setViewportSize({ width: 375, height: 812 });
+    await p.goto(base + '/blocos/seguranca/index.html'); await p.waitForFunction(function () { return typeof S !== 'undefined' && !!S.pacote; }, null, { timeout: 15000 });
+    await p.evaluate(function () { S.tela = 'epi'; S.form = null; desenhar(); });
+    await a.ctx.setOffline(true);
+    await p.click('[data-acao="todosOk"]');
+    await esperarTexto(p, 'Ontem você marcou problema em: Luva de vaqueta. Já foi corrigido?');
+    await esperarTexto(p, 'Ontem você marcou que faltava: Botina.');
+    afirmar(await p.isDisabled('[data-acao="salvarEpi"]'), 'sem responder não salva');
+    if (process.env.CAPTURAS292) await p.screenshot({ path: process.env.CAPTURAS292 + '/pergunta_375.png', fullPage: true });
+    await p.click('[data-acao="respOntem"][data-i="0"][data-v="sim"]');
+    await p.click('[data-acao="respOntem"][data-i="1"][data-v="nao"]');
+    afirmar(await p.evaluate(function () { return S.form.estados.Botina; }) === 'falta', '"Ainda não" devolve o item ao que era');
+    if (process.env.CAPTURAS292) await p.screenshot({ path: process.env.CAPTURAS292 + '/respostas_375.png', fullPage: true });
+    await p.click('[data-acao="salvarEpi"]'); await esperarTexto(p, 'Checklist de EPI/EPC salvo.');
+    var r = await p.evaluate(function () { return SEG_BANCO.listar('registros').then(function (l) { return l.filter(function (x) { return x.tipo === 'epi'; })[0]; }); });
+    afirmar(JSON.stringify(r.perguntaDeOntem) === JSON.stringify([{ item: 'Luva de vaqueta', corrigido: 'sim' }, { item: 'Botina', corrigido: 'nao' }]), 'as respostas vão no registro: ' + JSON.stringify(r.perguntaDeOntem));
+    await a.ctx.close();
+  },
+  /* Linha, 24/12/2026: guarda no bloco, toca em "Tirar meus dados", lê o armazenamento e não acha nada da pessoa. */
+  T114_seguranca_tirar_meus_dados_nao_deixa_nada_no_bloco: async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'ss-1', valeAte: new Date(Date.now() + 6 * 36e5).toISOString(), perfil: 'COLABORADOR' };
+      if (c.acao === 'pacote') return { ok: true, versao: 'v1', perfil: 'COLABORADOR', pessoa: { funcao: 'Eletricista' }, problemasDeEpi: { '99901': { d: '2026-12-23', itens: ['Luva de vaqueta'] } } };
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await p.goto(base + '/blocos/seguranca/index.html'); await p.waitForFunction(function () { return typeof S !== 'undefined' && !!S.pacote; }, null, { timeout: 15000 });
+    await p.evaluate(function () {
+      return segGravarConfig('rascunho', { form: { id: 'r' } }).then(function () {
+        return SEG_BANCO.gravar('registros', { id: 'ja-foi', estado: 'enviado', enviadoEm: new Date().toISOString(), tipo: 'epi', carimbo: { feitoPor: { matricula: '99901', nome: 'Ana Teste Exemplo' } }, itens: [{ item: 'Luva de vaqueta', estado: 'problema' }] });
+      });
+    });
+    function guardado() {
+      return p.evaluate(function () { return Promise.all([SEG_BANCO.listar('config'), SEG_BANCO.listar('registros'), SEG_BANCO.listar('fotos')]).then(function (v) { return JSON.stringify(v); }); });
+    }
+    afirmar(/99901/.test(await guardado()), 'antes do toque o bloco guarda coisa da pessoa');
+    await p.goto(base + '/index.html'); await p.waitForFunction(function () { return !!CASCA_ENVIOS.seguranca; });
+    await p.click('[data-aba="perfil"]'); await p.click('[data-acao="esquecer"]');
+    await esperarTexto(p, 'Seus dados saíram deste celular');
+    await p.goto(base + '/vazio.html'); await p.addScriptTag({ url: base + '/servicos.js' }); await p.addScriptTag({ url: base + '/blocos/seguranca/envio.js' });
+    var resto = await guardado();
+    afirmar(!/99901|Ana|Luva/.test(resto), 'não devia sobrar nada da pessoa no bloco: ' + resto);
+    await a.ctx.close();
+  },
   T96_seguranca_a_foto_pronta_nao_tira_o_cursor: async function () {
     var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
     var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;
@@ -3516,6 +3696,61 @@ TESTES.T111_tocar_na_notificacao_abre_o_modulo_ou_os_avisos = async function () 
   await page.evaluate(function () { receberAviso({ modulo: 'MEUDP', caminho: '/meudp/ferias' }); });
   await page.waitForURL(/modulo\.teste\.invalid\/meudp\/ferias#t=tok-/);
   await x.a.ctx.close();
+};
+
+/* Carta 2446 L1: ir e voltar entre Início e Avisos não inscreve o aparelho de novo. */
+TESTES.T117_notificacao_ligada_inscreve_uma_vez = async function () {
+  var x = await entrarComAviso({ antes: aparelhoComPush('granted') }), page = x.a.page;
+  await page.waitForSelector('#cartaoNotificacao');
+  await page.click('[data-acao="ativarNotificacoes"]');
+  await page.waitForSelector('#cartaoNotificacao', { state: 'detached' });
+  for (var i = 0; i < 5; i++) {
+    await page.click('#abas [data-aba="avisos"]'); await page.waitForTimeout(150);
+    await page.click('#abas [data-aba="inicio"]'); await page.waitForTimeout(150);
+  }
+  afirmar(pedidosDe(x.L, 'inscreverNotificacao').length === 1, 'devia inscrever uma vez só; foram ' + pedidosDe(x.L, 'inscreverNotificacao').length);
+  await x.a.ctx.close();
+};
+/* Carta 2446 L2: o caminho do aviso não leva o token para outro servidor ("@outro" trocaria o dono do endereço). */
+TESTES.T118_caminho_do_aviso_nao_sai_do_servidor_do_modulo = async function () {
+  var mods = [{ modulo: 'MEUDP', nome: 'Meu DP', url: 'https://modulo.teste.invalid/meudp/entrar' }], fora = [];
+  var x = await entrarComAviso({ antes: aparelhoComPush('granted') }, { modulos: mods });
+  x.a.ctx.on('request', function (q) { if (q.url().indexOf('outro.teste.invalid') >= 0) fora.push(q.url()); });
+  await x.a.page.evaluate(function () { receberAviso({ modulo: 'MEUDP', caminho: '@outro.teste.invalid/x' }); });
+  await x.a.page.waitForTimeout(1500);
+  afirmar(!fora.length, 'o aviso levou a outro servidor');
+  await x.a.ctx.close();
+};
+/* Carta 2446 L2: quem entra depois não herda a inscrição de quem não chegou a desfazê-la (o dia virou, sem sinal). */
+TESTES.T119_inscricao_de_outra_pessoa_e_desfeita = async function () {
+  var x = await entrarComAviso({ antes: aparelhoComPush('granted') }), page = x.a.page;
+  await page.waitForSelector('#cartaoNotificacao');
+  await page.click('[data-acao="ativarNotificacoes"]');
+  await page.waitForSelector('#cartaoNotificacao', { state: 'detached' });
+  var outro = x.L.criar('Jose Inventado', { senha: 'segredo456', modulos: [] });
+  await page.evaluate(function () { E.atual = null; E.escolhida = null; return gravarAtual().then(function () { irPara('entrar'); }); });
+  await page.click('[data-acao="escolher"][data-chave=""]');
+  await entrarCpf(page, outro, 'segredo456');
+  await page.waitForSelector('#cartaoNotificacao');
+  afirmar((await page.evaluate(function () { return sessionStorage.getItem('sub'); })) === null, 'a inscrição de quem saiu devia ter sido desfeita');
+  await x.a.ctx.close();
+};
+/* Carta 2446 L2: o toque na notificação, no service worker, com o App aberto e fechado. */
+TESTES.T120_toque_na_notificacao_no_service_worker = async function () {
+  var vm = require('vm'), ouve = {}, abertas = [], mensagens = [], janelas = [];
+  var self = { addEventListener: function (n, f) { ouve[n] = f; }, registration: { scope: 'https://app.teste.invalid/app/' },
+    clients: { matchAll: function () { return Promise.resolve(janelas); }, openWindow: function (u) { abertas.push(u); return Promise.resolve(); } } };
+  var mundo = { self: self, importScripts: function () { }, BLOCOS: [], cascaBlocos: function () { return []; }, console: console, caches: {}, fetch: function () { } };
+  vm.runInNewContext(fs.readFileSync(path.join(REPOSITORIO, 'sw.js'), 'utf8'), mundo);
+  async function tocar(dados) {
+    var espera; ouve.notificationclick({ notification: { close: function () { }, data: dados }, waitUntil: function (p) { espera = p; } }); await espera;
+  }
+  await tocar({ modulo: 'MEUDP', caminho: '/meudp/ferias' });
+  afirmar(abertas.length === 1 && abertas[0].indexOf('https://app.teste.invalid/app/index.html#aviso=') === 0, 'fechado, abre o App com o aviso: ' + abertas.join());
+  janelas = [{ url: 'https://app.teste.invalid/app/blocos/x/index.html', postMessage: function () { mensagens.push('bloco'); }, focus: function () { } },
+    { url: 'https://app.teste.invalid/app/', postMessage: function (m) { mensagens.push(m.aviso.caminho); }, focus: function () { return Promise.resolve(); } }];
+  await tocar({ modulo: 'MEUDP', caminho: '/meudp/ferias' });
+  afirmar(abertas.length === 1 && mensagens.join() === '/meudp/ferias', 'aberto, avisa a tela da casca e não a de um bloco: ' + mensagens.join());
 };
 
 var ESPERANDO = { T19_nenhum_texto_no_vermelho_da_marca: 'o texto vermelho da folha do Núcleo em --vermelho-forte' };
