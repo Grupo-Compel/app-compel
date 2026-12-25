@@ -1,6 +1,8 @@
 {
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
+    { "titulo": "App 1.34.3 · 25/12/2026", "itens": [
+      "O voltar do celular em Avisos, Agenda e Perfil leva ao Início, sem fechar o App." ] },
     { "titulo": "App 1.34.2 · 24/12/2026", "itens": [
       "O aviso de lançamento parado no celular fica sete dias na tela de entrada, contados de quando aparece.",
       "Na Segurança, o item que você manda para a área decidir aparece como \"Com a área para decidir\"." ] },

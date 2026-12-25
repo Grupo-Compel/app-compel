@@ -1424,7 +1424,15 @@ function mudouOSinal() {
   var aviso = document.querySelector('.app-sem-sinal'); if (aviso) aviso.classList.toggle('oculto', comSinal());
 }
 
+/* O voltar do celular numa tela de dentro leva ao Início, em vez de sair do App (volta completa, 25/12/2026). Fica uma
+   entrada só no histórico, por mais telas que a pessoa passe; no Início o voltar continua saindo. */
+function guardarVoltar(tela) {
+  if (tela === 'inicio' || TELAS_DE_DENTRO.indexOf(tela) < 0) return;
+  try { if (!(history.state && history.state.dentro)) history.pushState({ dentro: true }, ''); } catch (e) { }
+}
+window.addEventListener('popstate', function () { if (E.atual && telaLogada() && E.tela !== 'inicio') irPara('inicio'); });
 function irPara(tela, ok) {
+  guardarVoltar(tela);
   E.tela = tela; E.erro = ''; E.ok = ok || ''; E.ajuda = false; E.ocupado = false; E.matricula = null; E.prova = null;
   if (tela === 'avisos') { if (E.avisos && E.avisos.lista) marcarAvisosVistos(); else buscarAvisos(); }
   if (tela === 'inicio' && !E.avisos) buscarAvisos();

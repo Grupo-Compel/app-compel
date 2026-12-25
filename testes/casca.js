@@ -3501,6 +3501,15 @@ var TESTES = {
     afirmar(/Com a área para decidir/.test(rotulo) && !/Fechada com vale/.test(rotulo), 'rótulo: ' + rotulo);
     await a.ctx.close();
   },
+  T127_o_voltar_do_celular_na_tela_de_dentro_vai_ao_inicio: async function () {
+    var x = loginComAna(), a = await abrir(x.L), p = a.page;
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
+    for (var aba of ['avisos', 'perfil']) await p.click('[data-aba="' + aba + '"] >> visible=true');
+    await p.evaluate(function () { history.back(); });
+    await p.waitForFunction(function () { return E.tela === 'inicio'; }, null, { timeout: 5000 });
+    afirmar(p.url().indexOf(base) === 0, 'o voltar saiu do App: ' + p.url());
+    await a.ctx.close();
+  },
   T96_seguranca_a_foto_pronta_nao_tira_o_cursor: async function () {
     var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
     var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;
