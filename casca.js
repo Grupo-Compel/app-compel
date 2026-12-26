@@ -377,6 +377,89 @@ function cascaLerExif(arquivo) {
   }).catch(function () { return {}; /* vigia: EXIF ilegível vale como foto sem EXIF */ });
 }
 
+/* ---------- a localização de uso (pedido 569; Dalton, 24/12/2026) ----------
+   A cada toque, com o app aberto, a posição é guardada numa fila no celular e mandada pelo login (`enviarPosicoes`).
+   Começa DESLIGADA: ligar é trocar a palavra abaixo, versão nova do app, com o "publica" do Dalton.
+   Só registra quem já viu o aviso e já tinha dado a permissão de localização: daqui nunca sai o pedido do aparelho, e
+   quem negou usa tudo igual. Nada disto roda no service worker: com o app fechado não há captura nem envio. */
+var CASCA_LOCALIZACAO_DE_USO = 'desligada';
+var CASCA_AVISO_DE_COLETA = 'Este aplicativo registra onde você está quando usa. Só o administrador consulta, e o registro é guardado enquanto durar o vínculo.';
+var CASCA_USO_MAXIMO = 1000;            // pontos guardados sem sinal; o mais velho sai
+var CASCA_USO_POR_ENVIO = 500;          // o teto do servidor por envio
+var CASCA_USO_DIAS = 30;                // mais velho que isso o servidor descarta
+
+function cascaUsoLigado() { return CASCA_LOCALIZACAO_DE_USO === 'ligada'; }
+/* Ler e regravar a fila numa transação só: a tela do app e a de um bloco podem estar abertas ao mesmo tempo. */
+function cascaMudarUso(muda) {
+  return cascaAbrirBanco().then(function (db) {
+    return new Promise(function (ok, falha) {
+      var t = db.transaction('kv', 'readwrite'), s = t.objectStore('kv'), q = s.get('uso');
+      q.onsuccess = function () {
+        var limite = new Date(Date.now() - CASCA_USO_DIAS * 864e5).toISOString();
+        s.put(muda(q.result || []).filter(function (x) { return x.quando > limite; }).slice(-CASCA_USO_MAXIMO), 'uso');
+      };
+      t.oncomplete = function () { db.close(); ok(); };
+      t.onerror = t.onabort = function () { db.close(); falha(t.error); };
+    });
+  });
+}
+var cascaUsoLendo = null, cascaUsoMandando = null, cascaUsoUltimoEnvio = 0;
+/* O ponto do toque: a hora é a do toque, e o dono é quem está com a entrada de hoje. Toda falha é calada. */
+function cascaAnotarUso() {
+  if (!cascaUsoLigado() || !navigator.permissions || !navigator.geolocation) return Promise.resolve();
+  var quando = new Date().toISOString();
+  return Promise.all([cascaLer('atual'), cascaLer('pessoas'), cascaLer('usoViu')]).then(function (v) {
+    var atual = v[0];
+    if (!cascaEntradaVale(atual, v[1] || {}) || !(v[2] || {})[atual.chave]) return;
+    return navigator.permissions.query({ name: 'geolocation' }).then(function (estado) {
+      if (estado.state !== 'granted') return;
+      // Toques seguidos dividem a mesma leitura.
+      if (!cascaUsoLendo) cascaUsoLendo = cascaLerPosicao().then(function (pos) { cascaUsoLendo = null; return pos; });
+      return cascaUsoLendo.then(function (pos) {
+        if (!pos) return;
+        var ponto = { chave: atual.chave, quando: quando, lat: pos.lat, lng: pos.lon, precisao: pos.precisao };
+        return cascaMudarUso(function (fila) { return fila.concat([ponto]); }).then(function () {
+          if (Date.now() - cascaUsoUltimoEnvio > 60000) cascaEnviarUso();
+        });
+      });
+    });
+  }).catch(function () { });
+}
+/* Manda a fila, cada pessoa com a sessão dela. Só o ok do servidor apaga. */
+function cascaEnviarUso() {
+  if (!cascaUsoLigado() || navigator.onLine === false) return Promise.resolve();
+  if (cascaUsoMandando) return cascaUsoMandando;
+  cascaUsoUltimoEnvio = Date.now();
+  function lote() {
+    return Promise.all([cascaLer('uso'), cascaLer('pessoas')]).then(function (v) {
+      var fila = v[0] || [], pessoas = v[1] || {};
+      var dono = fila.filter(function (x) { return pessoas[x.chave] && pessoas[x.chave].sessao; })[0];
+      if (!dono) return;
+      var meus = fila.filter(function (x) { return x.chave === dono.chave; }).slice(0, CASCA_USO_POR_ENVIO);
+      var posicoes = meus.map(function (x) { return { lat: x.lat, lng: x.lng, quando: x.quando, precisao: x.precisao }; });
+      return cascaPostarAoLogin({ acao: 'enviarPosicoes', sessao: pessoas[dono.chave].sessao, aceite: true, posicoes: posicoes }).then(function (r) {
+        if (!r || r.ok !== true) return;
+        var foram = {};
+        meus.forEach(function (x) { foram[x.chave + x.quando] = 1; });
+        return cascaMudarUso(function (f) { return f.filter(function (x) { return !foram[x.chave + x.quando]; }); }).then(lote);
+      });
+    });
+  }
+  var fim = function () { cascaUsoMandando = null; };
+  return (cascaUsoMandando = lote().then(fim, fim));
+}
+/* Quando a pessoa tira os dados dela deste celular, os pontos e o "Entendi" vão junto. */
+function cascaEsquecerUso(chave) {
+  return cascaLer('usoViu').then(function (v) {
+    v = v || {}; delete v[chave];
+    return Promise.all([cascaGravar('usoViu', v), cascaMudarUso(function (f) { return f.filter(function (x) { return x.chave !== chave; }); })]);
+  });
+}
+document.addEventListener('click', function () { cascaAnotarUso(); }, true);
+window.addEventListener('online', function () { cascaEnviarUso(); });
+window.addEventListener('load', function () { cascaEnviarUso(); });
+document.addEventListener('visibilitychange', function () { if (!document.hidden) cascaEnviarUso(); });
+
 /* ---------- a ajuda ----------
    Toda tela tem a ajuda dela (a regra da conferência, FRONTEIRA §4). Desde 24/11/2026 (pedido do Dalton) ela mora no "?"
    da faixa de cima, ao lado do "!", como nas telas da casca: o bloco continua chamando Casca.ajuda(elemento, texto), e a

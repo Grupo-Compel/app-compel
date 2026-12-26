@@ -3990,6 +3990,94 @@ TESTES.T125_seguranca_sqp_recusado_mostra_a_frase = async function () {
     await a.ctx.close();
 };
 
+/* ---------- 569: a localização de uso ----------
+   Na cópia do site, a palavra de casca.js passa a 'ligada'; no repositório ela fica 'desligada'. Coordenadas inventadas. */
+async function abrirComUso(ligada, permissao) {
+  var x = loginComAna(), L = x.L, cpf = x.cpf, atender = L.atender;
+  L.posicoes = [];
+  L.atender = function (p) {
+    if (p.acao !== 'enviarPosicoes') return atender(p);
+    L.posicoes.push(p);
+    return { ok: true, gravadas: p.posicoes.length, repetidas: 0, descartadas: 0 };
+  };
+  var a = await abrir(L, { antes: async function (ctx) {
+    if (permissao) { await ctx.grantPermissions(['geolocation']); await ctx.setGeolocation({ latitude: -10.5, longitude: -20.25, accuracy: 7 }); }
+    await ctx.addInitScript(function () {
+      window.__leituras = 0;
+      var g = navigator.geolocation.getCurrentPosition.bind(navigator.geolocation);
+      navigator.geolocation.getCurrentPosition = function (a, b, c) { window.__leituras++; return g(a, b, c); };
+    });
+    if (ligada) await ctx.route('**/casca.js', function (r) {
+      r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(RAIZ, 'casca.js'), 'utf8').replace("var CASCA_LOCALIZACAO_DE_USO = 'desligada';", "var CASCA_LOCALIZACAO_DE_USO = 'ligada';") });
+    });
+  } });
+  await entrarCpf(a.page, cpf, 'senha-da-ana');
+  await a.page.waitForSelector('[data-aba="perfil"]', { state: 'visible' });
+  a.L = L;
+  return a;
+}
+async function tocarNasAbas(page) { await page.click('[data-aba="perfil"]'); await page.click('[data-aba="inicio"]'); await page.waitForTimeout(600); }
+async function filaDeUso(page) { return page.evaluate(function () { return cascaLer('uso').then(function (l) { return l || []; }); }); }
+
+TESTES.T127_localizacao_de_uso_desligada_nao_faz_nada = async function () {
+  var a = await abrirComUso(false, true);
+  await tocarNasAbas(a.page);
+  afirmar((await texto(a.page)).indexOf('registra onde você está') < 0, 'o aviso apareceu com a captura desligada');
+  afirmar((await a.page.evaluate('window.__leituras')) === 0 && !a.L.posicoes.length, 'leu ou mandou posição com a captura desligada');
+  await a.ctx.close();
+};
+TESTES.T128_localizacao_so_depois_do_entendi_e_envia = async function () {
+  var a = await abrirComUso(true, true), p = a.page;
+  await esperarTexto(p, 'Este aplicativo registra onde você está quando usa.');
+  await tocarNasAbas(p);
+  afirmar((await p.evaluate('window.__leituras')) === 0 && !a.L.posicoes.length, 'capturou antes do Entendi');
+  await p.click('[data-acao="entendiLocalizacao"]');
+  await p.waitForTimeout(300);
+  await tocarNasAbas(p);
+  await p.evaluate(function () { return cascaEnviarUso(); });
+  afirmar(a.L.posicoes.length >= 1, 'nada foi enviado');
+  var envio = a.L.posicoes[0], ponto = envio.posicoes[0];
+  afirmar(envio.aceite === true && envio.sessao && !('cpf' in envio), 'o envio sai com a sessão e o aceite, sem CPF');
+  afirmar(ponto.lat === -10.5 && ponto.lng === -20.25 && ponto.precisao === 7 && /Z$/.test(ponto.quando) && Object.keys(ponto).sort().join() === 'lat,lng,precisao,quando', 'ponto: ' + JSON.stringify(ponto));
+  afirmar((await filaDeUso(p)).length === 0, 'o que o servidor confirmou sai da fila');
+  afirmar((await texto(p)).indexOf('registra onde você está') < 0, 'o aviso não volta');
+  await a.ctx.close();
+};
+TESTES.T129_localizacao_sem_permissao_nao_pede_e_o_app_segue = async function () {
+  var a = await abrirComUso(true, false), p = a.page;
+  await p.click('[data-acao="entendiLocalizacao"]');
+  await tocarNasAbas(p);
+  afirmar((await p.evaluate('window.__leituras')) === 0, 'pediu a posição sem permissão já dada');
+  afirmar((await filaDeUso(p)).length === 0 && !a.L.posicoes.length, 'guardou sem permissão');
+  await esperarTexto(p, 'Olá');
+  await a.ctx.close();
+};
+TESTES.T130_localizacao_sem_sinal_guarda_com_limite_e_manda_depois = async function () {
+  var a = await abrirComUso(true, true), p = a.page;
+  await p.click('[data-acao="entendiLocalizacao"]');
+  await p.waitForTimeout(300);
+  await a.ctx.setOffline(true);
+  await tocarNasAbas(p);
+  afirmar((await filaDeUso(p)).length >= 1 && !a.L.posicoes.length, 'sem sinal, fica na fila');
+  // 1.200 pontos antigos (um deles com mais de 30 dias): a fila fica em 1.000, sem o vencido
+  await p.evaluate(function () {
+    return cascaLer('uso').then(function (l) {
+      var chave = l[0].chave, muitos = [{ chave: chave, lat: 1, lng: 1, quando: new Date(Date.now() - 31 * 864e5).toISOString() }];
+      for (var i = 1200; i > 0; i--) muitos.push({ chave: chave, lat: 1, lng: 1, quando: new Date(Date.now() - i * 60000).toISOString() });
+      return cascaGravar('uso', muitos.concat(l));
+    });
+  });
+  await tocarNasAbas(p);
+  var fila = await filaDeUso(p);
+  afirmar(fila.length === 1000 && fila[0].quando > new Date(Date.now() - 30 * 864e5).toISOString(), 'limite da fila: ' + fila.length);
+  await a.ctx.setOffline(false);
+  await p.evaluate(function () { return cascaEnviarUso(); });
+  await p.waitForFunction(function () { return cascaLer('uso').then(function (l) { return !(l || []).length; }); });
+  afirmar(a.L.posicoes.every(function (e) { return e.posicoes.length <= 500; }), 'lotes de até 500');
+  afirmar(a.L.posicoes.reduce(function (n, e) { return n + e.posicoes.length; }, 0) >= 1000, 'mandou a fila toda');
+  await a.ctx.close();
+};
+
 var ESPERANDO = { T19_nenhum_texto_no_vermelho_da_marca: 'o texto vermelho da folha do Núcleo em --vermelho-forte' };
 
 (async function () {

@@ -412,12 +412,12 @@ function esquecerNesteCelular() {
 }
 function tirarOsDados(faltam) {
   desligarNotificacao(true);
-  var p = E.pessoas[E.atual.chave], mat = p && p.matricula;
+  var chave = E.atual.chave, p = E.pessoas[chave], mat = p && p.matricula;
   delete E.pessoas[E.atual.chave]; E.atual = null; E.escolhida = null;
   // O que falta enviar continua no banco do bloco (FRONTEIRA §5.5, cuidado 2); a sessão que o envia fica presa à saída.
   // O registro dos descartes também é da pessoa e sai com os dados dela (Revisão → App nº 6).
   var sessoes = faltam ? cascaMudarSaida(mat, { ate: Date.now() + CASCA_PRAZO_DA_SAIDA }) : Promise.all([cascaEsquecerSessoes(mat), cascaMudarSaida(mat, null)]);
-  return Promise.all([gravarPessoas(), gravarAtual(), sessoes, cascaEsquecerNosBlocos(mat), cascaEsquecerResumos(mat), cascaGravar('descartes', [])]).then(function () {
+  return Promise.all([gravarPessoas(), gravarAtual(), sessoes, cascaEsquecerNosBlocos(mat), cascaEsquecerResumos(mat), cascaGravar('descartes', []), cascaEsquecerUso(chave)]).then(function () {
     irPara('entrar', 'Seus dados saíram deste celular.' + (faltam ? ' O que falta enviar sobe quando houver sinal.' : ''));
     if (faltam) blocosQueEnviam().forEach(function (b) { cascaPedirSegundoPlano(b.envia.etiqueta); });
     if (faltam) lerEnvio().then(function () { return enviarOQueEspera('dados tirados'); });
@@ -1164,6 +1164,8 @@ function cartaoDoModulo(m, i) {
 function telaInicio() {
   var p = pessoaAtual(), mods = p.modulos || [];
   var h = '<p class="n-saudacao">Olá, ' + esc(primeiroNome(p.nome)) + '.</p>' + mensagens();
+  // O aviso da localização de uso (569): o mesmo texto do app do campo. Sem o "Entendi", nada é registrado.
+  if (cascaUsoLigado() && E.usoViu && !E.usoViu[E.atual.chave]) h += '<div class="aviso info" id="avisoLocalizacao">' + esc(CASCA_AVISO_DE_COLETA) + ' ' + botao('entendiLocalizacao', 'Entendi', false, true) + '</div>';
   h += htmlDaNotificacao(false);
   h += avisoDaFilaPresa();
   var n = quantosNovos();
@@ -1778,6 +1780,7 @@ document.addEventListener('click', function (ev) {
   if (a === 'enviarBloco') return enviarBloco(b.getAttribute('data-bloco'), 'Enviar agora');
   if (acaoDeDescarte(a, b)) return;
   if (a === 'marcarLido') return marcarAvisoLido(b.getAttribute('data-id'));
+  if (a === 'entendiLocalizacao') { E.usoViu[E.atual.chave] = true; return cascaGravar('usoViu', E.usoViu).then(desenhar); }
   if (a === 'relatar') return irRelato();
   if (a === 'voltarDoRelato') { var de = E.relato && TELAS_DE_DENTRO.indexOf(E.relato.de) >= 0 && E.relato.de !== 'relato' ? E.relato.de : 'inicio'; E.relato = null; return irPara(de); }
   if (a === 'anexarPrint') { var i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = function () { anexarPrint(i.files && i.files[0]); }; return i.click(); }
@@ -1836,8 +1839,9 @@ function registrarServiceWorker() {
 
 /* ---------- abrir ---------- */
 function iniciar() {
-  return Promise.all([lerKv('aparelho'), lerKv('pessoas'), lerKv('atual'), cascaLer('atalhos'), lerKv('relatoLigado'), lerKv('pedeMatricula'), cascaLer('resumos')]).then(function (v) {
+  return Promise.all([lerKv('aparelho'), lerKv('pessoas'), lerKv('atual'), cascaLer('atalhos'), lerKv('relatoLigado'), lerKv('pedeMatricula'), cascaLer('resumos'), cascaLer('usoViu')]).then(function (v) {
     E.resumos = v[6] || {};
+    E.usoViu = v[7] || {};
     E.relatoLigado = v[4] === true; E.pedeMatricula = typeof v[5] === 'boolean' ? v[5] : null;
     E.aparelho = v[0]; E.pessoas = v[1] || {}; E.atual = v[2] || null; E.atalhosDaPessoa = v[3] || {};
     if (!E.aparelho) { E.aparelho = { id: sorteio(16), chave: sorteio(16) }; return gravarKv('aparelho', E.aparelho); }
