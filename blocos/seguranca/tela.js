@@ -240,7 +240,7 @@ var AJUDAS = {
   epi: 'Marque cada item: OK, com problema (foto e o que houve) ou faltando. O que estiver com problema ou faltando vira pedido para o almoxarifado. Se você avisou e ninguém corrigiu, isso conta a seu favor numa inspeção — salvo EPI: sem o EPI em condição, exerça o direito de recusa.',
   luvas: 'Adicione cada luva que você testou: o número e a classe. Para cada uma, infle no dispositivo e faça o teste visual contra a luz. Se uma reprovar, só ela sai de uso: tire a foto do defeito e avise o almoxarifado. As outras seguem valendo. As luvas do seu último teste aparecem no alto, é só tocar para testar de novo.',
   veicular: 'O km é opcional: digite o que o painel mostra. Se for menor que o último km que a Frota tem para a placa (descontados 50 km), a tela avisa para você conferir; se estiver certo, pode seguir. Item por item: aprovado ou reprovado. Alguns itens têm também "N/A" (não se aplica a este veículo, como o limpador de para-brisa de um caminhão sem ele). Reprovado pede foto. Se reprovar um item crítico (os marcados com !), o veículo fica RETIDO: a equipe não sai com ele até um superior liberar no sistema.',
-  sqp: 'Siga as etapas com Continuar e Voltar no pé da tela; o número delas aparece no alto. Quando a tela traz todas as perguntas do formulário, responda cada uma: o Continuar diz o que falta. 1) A equipe (a formação do mês dá o encarregado e a matrícula do responsável), o local, a placa (aparecem as que já saíram com o prefixo) e quem conduz, e as pessoas inspecionadas.  Na etapa das irregularidades, escolha o desvio no catálogo, porque o nível vem da Política e não de você; cada uma com foto e os envolvidos, e o sistema cruza com os checklists do dia de cada um. Aqui também aparecem as pendências desta equipe ou pessoa: diga se já foi corrigida ou se ainda existe. Só a Blitz manda para a área decidir. Depois, as fotos da inspeção, opcionais. No fim, revise e envie; "alterar" volta à etapa.',
+  sqp: 'Siga as etapas com Continuar e Voltar no pé da tela; o número delas aparece no alto. Quando a tela traz todas as perguntas do formulário, responda cada uma: o Continuar diz o que falta. 1) A equipe (a formação do mês dá o encarregado e a matrícula do responsável), o local, a placa (aparecem as que já saíram com o prefixo) e quem conduz, e as pessoas inspecionadas.  Na etapa das irregularidades, escolha o desvio no catálogo, porque o nível vem da Política e não de você; cada uma com foto e os envolvidos, e o sistema cruza com os checklists do dia de cada um. Aqui também aparecem as pendências desta equipe ou pessoa: diga se já foi corrigida ou se ainda existe. Só a Blitz manda para a área decidir. Depois, as fotos da inspeção, opcionais. No fim, quando a tela pedir, tire a foto com a equipe (pela câmera, na hora) ou escreva por que não dá. Revise e envie; "alterar" volta à etapa.',
   blitz: 'Quatro etapas, com Continuar e Voltar no pé da tela. 1) Escolha o que vai inspecionar (pessoa, veículo ou equipe) e diga quem ou qual. 2) Marque item por item, categoria por categoria: não conforme pede o motivo e a foto, e vira irregularidade com prazo de correção. 3) O que ficou em aberto da Blitz anterior: diga se foi resolvido, se continua, ou mande para a área decidir, dizendo de quem é. 4) Revise e envie; "alterar" volta à etapa.',
   dds: 'Escolha a lista do DDS (a que foi impressa com todos da base), fotografe cada página assinada e confira o que ficou em amarelo. Presença só vale com a foto da lista — ela vai junto, como documento. Se o DDS foi feito com a folha antiga (a lista não saiu do sistema), use o botão "Informar no modelo antigo".',
   ddsAntigo: 'É o "Informe de Realização DDS_COMPEL" no celular: quem ministrou, horário, tema, tipo, participantes e as fotos da lista. A lista não foi emitida pelo sistema, então o informe vai para revisão: a Operação ou a Segurança confere a foto e dá a baixa, quem fizer primeiro.',
@@ -446,15 +446,17 @@ var fotoPendente = null;
    data do arquivo: feito há menos de 5 minutos é foto de agora (com GPS e sem a marca); mais velho é "da galeria". Medido só
    em Chromium (12/11/2026); no Android e no iPhone a data do arquivo da câmera ainda não foi vista. */
 var JANELA_FOTO_NA_HORA_MS = 5 * 60 * 1000;
-var fotoDaGaleria = false, fotoEscolhaLivre = false;
+var fotoDaGaleria = false, fotoEscolhaLivre = false, fotoDaEquipeDe = null;
 function pedirFoto(onde, frente, galeria, escolhaLivre) {
-  fotoPendente = onde; fotoDaGaleria = !!galeria; fotoEscolhaLivre = !!escolhaLivre;
+  fotoPendente = onde; fotoDaEquipeDe = null; fotoDaGaleria = !!galeria; fotoEscolhaLivre = !!escolhaLivre;
   var i = $('arquivoFoto');
   if (galeria || escolhaLivre) i.removeAttribute('capture'); else i.setAttribute('capture', frente ? 'user' : 'environment');
   i.value = ''; i.click();
 }
 function fotoFeitaAgora(arquivo) { return !!(arquivo && arquivo.lastModified && Math.abs(Date.now() - arquivo.lastModified) < JANELA_FOTO_NA_HORA_MS); }
 function aoEscolherFoto(arquivo) {
+  var daEquipe = fotoDaEquipeDe; fotoDaEquipeDe = null;
+  if (daEquipe) return arquivo ? tirarFotoDaEquipe(arquivo, daEquipe) : undefined;
   var onde = fotoPendente, daGaleria = fotoDaGaleria; if (fotoEscolhaLivre) daGaleria = !fotoFeitaAgora(arquivo);
   fotoPendente = null; fotoDaGaleria = false; fotoEscolhaLivre = false;
   if (!arquivo || !onde) return;
@@ -717,6 +719,77 @@ function conferirAoSeguir(f) {
   if (f.tipo === 'blitz' && n === 3 && valeSemQuem(f, chavesDaBlitz(f))) return 'Diga de quem é (a matrícula) em cada item mandado para a área decidir.';
   return '';
 }
+/* ---------- a foto com a equipe (pedido 218, desenho aprovado em 26/12/2026) ----------
+   Quem liga é o servidor: sem `fotoDaEquipeSqp: { desde, trava }` no pacote o bloco não aparece. De `desde` até a véspera
+   de `trava` só avisa; da `trava` em diante a inspeção não sai sem a foto ou o motivo. Vale o dia da inspeção, não o do
+   envio. Só câmera. A foto fica fora de `fotos` e sobe antes do registro, como as outras (envio.js). */
+var MOTIVO_SEM_FOTO_MIN = 5, urlsDaEquipe = {}, lendoFotoDaEquipe = '';
+function regraDaFotoDaEquipe() { var r = S.pacote && S.pacote.fotoDaEquipeSqp; return r && r.desde && hoje() >= r.desde ? r : null; }
+function temMotivoSemFoto(f) { return String(f.semFotoMotivo || '').trim().length >= MOTIVO_SEM_FOTO_MIN; }
+function campoDeMotivo(campo, rotulo, valor) {
+  return '<div class="campo"><label>' + rotulo + '</label><textarea data-campo="' + campo + '" maxlength="300" rows="2" placeholder="Escreva o que aconteceu">' + h(valor || '') + '</textarea></div>';
+}
+function blocoDaFotoDaEquipe(f) {
+  var regra = regraDaFotoDaEquipe(); if (!regra) return '';
+  var foto = f.fotoEquipe, lendo = lendoFotoDaEquipe === f.id, travado = !!regra.trava && hoje() >= regra.trava;
+  var selo = lendo ? 'Lendo a foto' : foto ? (!Casca.sinal() ? 'Guardada no celular' : foto.temLocal ? 'Foto com local' : 'Sem local') : f.semFoto ? 'Sem foto' : 'Falta a foto';
+  var camera = function (rotulo, classe) { return '<button type="button" class="btn' + classe + '" data-acao="fotoEquipe"' + (lendo ? ' disabled' : '') + '>' + rotulo + '</button>'; };
+  var html = '<div class="cartao seg-foto-equipe" id="segFotoEquipe"><b>Foto com a equipe</b><span class="selo">' + selo + '</span>';
+  if (f.erroFoto) html += '<p class="seg-erro-foto" role="alert">' + h(f.erroFoto) + '</p>';
+  if (foto) {
+    var url = urlsDaEquipe[foto.id];
+    if (url) html += '<img alt="Foto com a equipe" src="' + url + '">';
+    else if (url === undefined) carregarFotoDaEquipe(foto.id);
+    var quando = new Date(foto.tiradaEm);
+    html += '<p class="seg-sub">Tirada ' + (quando.toDateString() === new Date().toDateString() ? 'hoje' : 'em ' + quando.toLocaleDateString('pt-BR')) + ' às ' + quando.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) +
+      (foto.temLocal ? ' · local registrado.' : ' · o celular não informou o local.') + (!Casca.sinal() ? ' A foto e a inspeção sobem sozinhas quando o sinal voltar.' : foto.temLocal ? '' : ' A inspeção é salva do mesmo jeito.') + '</p>' +
+      (foto.temLocal ? '' : campoDeMotivo('semLocalMotivo', 'Por que está sem local', f.semLocalMotivo)) + camera('Tirar outra', ' secundario');
+  } else if (f.semFoto) {
+    html += campoDeMotivo('semFotoMotivo', 'Por que não dá para tirar a foto', f.semFotoMotivo) + '<p class="seg-sub">A inspeção é salva e aparece na conferência como sem foto, com este motivo.</p>' + camera('Tirar foto com a equipe', '');
+  } else {
+    html += '<p class="seg-sub">Tire a foto com a equipe, aqui no local. A hora da inspeção passa a ser a da foto.</p>' + camera('Tirar foto com a equipe', '') +
+      '<button type="button" class="link-texto" data-acao="semFotoEquipe">Não consigo tirar a foto</button>';
+  }
+  if (!foto && !travado && regra.trava) html += '<div class="aviso info">A partir de ' + regra.trava.split('-').reverse().join('/') + ' a inspeção SQP só salva com a foto da equipe ou com o motivo escrito.</div>';
+  return html + '</div>';
+}
+function carregarFotoDaEquipe(id) {
+  urlsDaEquipe[id] = '';
+  SEG_BANCO.listar('fotos').then(function (l) {
+    var f = l.filter(function (x) { return x.id === id && x.blob; })[0];
+    if (f) { urlsDaEquipe[id] = URL.createObjectURL(f.blob); desenhar(); }
+  });
+}
+function tirarFotoDaEquipe(arquivo, f) {
+  /* Sem `capture` respeitado, o celular pode oferecer a galeria: arquivo velho não entra. */
+  if (!fotoFeitaAgora(arquivo)) { f.erroFoto = 'Essa foto não é de agora. Tire a foto na hora, pela câmera.'; return desenhar(); }
+  var id = novoId('foto'), antes = f.fotoEquipe;
+  lendoFotoDaEquipe = f.id; f.erroFoto = ''; desenhar();
+  Casca.foto(arquivo, { linhas: ['Segurança · ' + S.pessoa.nome + ' · equipe ' + (f.equipe || ''), new Date().toLocaleString('pt-BR')] }).then(function (ft) {
+    return segGuardarFoto({ id: id, idRegistro: f.id, blob: ft.blob, meta: ft.meta }).then(function () {
+      if (antes) SEG_BANCO.apagar('fotos', antes.id);
+      urlsDaEquipe[id] = URL.createObjectURL(ft.blob);
+      f.fotoEquipe = { id: id, tiradaEm: ft.meta.tiradaEm, temLocal: ft.meta.lat !== undefined && ft.meta.lat !== null };
+      f.semFoto = false;
+    });
+  }).catch(function () { f.erroFoto = 'Não consegui ler a foto. Tire outra.'; }).then(function () { lendoFotoDaEquipe = ''; guardarRascunho(); if (S.form === f) desenhar(); });
+}
+/* O que falta para a inspeção sair, ou ''. */
+function faltaNaFotoDaEquipe(f) {
+  var regra = regraDaFotoDaEquipe(); if (!regra) return '';
+  if (lendoFotoDaEquipe === f.id) return 'Aguarde: a foto ainda está sendo lida.';
+  if (f.fotoEquipe) return '';
+  if (f.semFoto && String(f.semFotoMotivo || '').trim() && !temMotivoSemFoto(f)) return 'Escreva o motivo com pelo menos ' + MOTIVO_SEM_FOTO_MIN + ' letras.';
+  return regra.trava && hoje() >= regra.trava && !(f.semFoto && temMotivoSemFoto(f)) ? 'Falta a foto com a equipe. Tire a foto ou escreva por que não dá.' : '';
+}
+function fotoDaEquipeNoRegistro(f) {
+  var r = {}; if (!regraDaFotoDaEquipe()) return r;
+  if (f.fotoEquipe) {
+    r.fotoEquipe = { id: f.fotoEquipe.id, tiradaEm: f.fotoEquipe.tiradaEm };
+    var porque = String(f.semLocalMotivo || '').trim(); if (!f.fotoEquipe.temLocal && porque) r.semLocalMotivo = porque;
+  } else if (f.semFoto && temMotivoSemFoto(f)) r.semFotoMotivo = String(f.semFotoMotivo).trim();
+  return r;
+}
 function telaSqp() {
   var f = S.form = S.form || { id: novoId('sqp'), tipo: 'sqp', etapa: 1, equipe: (S.contexto && S.contexto.prefixo) || '', obra: '', local: '', placa: '', condutor: '', integrantesTxt: ((S.contexto && S.contexto.equipe) || []).map(function (p) { return p.matricula; }).join(', '), fotos: [], irr: [], busca: '', nova: null, anterior: {} };
   f.r = f.r || {}; f.o = f.o || {};
@@ -749,7 +822,7 @@ function telaSqp() {
         '<br>' + (resp ? 'Responsável ' + h(resp) : 'Sem responsável') + ' · ' + (pessoas.length ? pessoas.length + ' pessoa(s) inspecionada(s)' : 'ninguém indicado'), 1) +
       (lista ? etapas.filter(function (e) { return ['antes', 'local', 'execucao', 'qualidade'].indexOf(e.id) >= 0; }).map(function (e) { return linhaDaRevisao(e.nome, h(faltaNaEtapaDoSqp(f, e) || 'respondido'), numeroDaEtapaSqp(e.id)); }).join('') : '') +
       linhaDaRevisao('Irregularidades', (f.irr.length ? f.irr.map(function (x) { return h(x.desvio); }).join(', ') : 'nenhuma') + (antS.length ? '<br>' + antS.length + ' pendente(s) conferido(s)' : ''), numeroDaEtapaSqp('irr')) +
-      linhaDaRevisao('Fotos da inspeção', f.fotos.length ? f.fotos.length + ' foto(s)' : 'nenhuma (opcional)', numeroDaEtapaSqp('fotos')) + '</div>';
+      linhaDaRevisao('Fotos da inspeção', f.fotos.length ? f.fotos.length + ' foto(s)' : 'nenhuma (opcional)', numeroDaEtapaSqp('fotos')) + '</div>' + blocoDaFotoDaEquipe(f);
   }
   return html + rodapeDeEtapas(n, etapas.length, travaDaEtapa(f),
     '<button type="button" class="btn" data-acao="salvarSqp">Enviar inspeção</button>');
@@ -1619,13 +1692,16 @@ document.addEventListener('click', function (ev) {
   if (a === 'salvarSqp' && f.irr.some(function (x) { return faltaCulpa(x, temCondutorNaInspecao(f)); }) && falta('Na etapa ' + numeroDaEtapaSqp('irr') + ', diga se o condutor teve culpa na irregularidade de frota.')) return;
   if (a === 'salvarSqp' && valeSemQuem(f, chavesDoSqp(f)) && falta('Diga de quem é (a matrícula) em cada item mandado para a área decidir.')) return;
   if (a === 'salvarSqp') { var pendente = primeiraFaltaDoSqp(f); if (pendente && falta('Etapa ' + pendente.n + ': ' + pendente.frase)) return; }
+  if (a === 'fotoEquipe') { fotoDaEquipeDe = f; var cam = $('arquivoFoto'); cam.setAttribute('capture', 'environment'); cam.value = ''; fotoPendente = null; return cam.click(); }
+  if (a === 'semFotoEquipe') { f.semFoto = true; f.erroFoto = ''; guardarRascunho(); return desenhar(); }
+  if (a === 'salvarSqp') { var semFoto = faltaNaFotoDaEquipe(f); if (semFoto) { f.erroFoto = semFoto; desenhar(); var quadro = $('segFotoEquipe'); if (quadro) quadro.scrollIntoView({ block: 'center' }); return; } }
   if (a === 'salvarSqp') { var antS = anteriorParaEnviar(f, chavesDoSqp(f)), respostas = null;
     if (perguntasDoSqp()) {
       respostas = sqpRespostasDe(perguntasDoSqp(), f.r, f.o);
       if (f.irr.length) respostas.irregularidades = f.irr.map(function (x) { return { AP: x.sqp.AP.slice(), AS: x.sqp.AS, AU: x.sqp.AU }; });
     }
     var irrS = f.irr.map(function (x) { var y = {}; Object.keys(x).forEach(function (c) { if (c !== 'sqp') y[c] = x[c]; }); return y; });
-    return concluir({ id: f.id, tipo: 'sqp', inspecao: { respostas: respostas || undefined, equipe: f.equipe, obra: String(f.obra || '').trim(), local: f.local, placa: f.placa, condutor: soPlaca(f.placa) ? matsDoTexto(f.condutor)[0] || '' : '', irregularidades: irrS, anterior: antS, integrantes: matsDoTexto(f.integrantesTxt), responsavel: matriculaDoResponsavel(f), fotos: f.fotos.slice() } },
+    return concluir({ id: f.id, tipo: 'sqp', inspecao: Object.assign(fotoDaEquipeNoRegistro(f), { respostas: respostas || undefined, equipe: f.equipe, obra: String(f.obra || '').trim(), local: f.local, placa: f.placa, condutor: soPlaca(f.placa) ? matsDoTexto(f.condutor)[0] || '' : '', irregularidades: irrS, anterior: antS, integrantes: matsDoTexto(f.integrantesTxt), responsavel: matriculaDoResponsavel(f), fotos: f.fotos.slice() }) },
       'Inspeção SQP salva (' + f.irr.length + ' irregularidade(s)' + (antS.length ? ', ' + antS.length + ' pendente(s) conferido(s)' : '') + ').'); }
   if (a === 'salvarBlitz' && !String(f.alvoId).trim() && falta('Diga quem ou o que foi inspecionado (matrícula, placa ou prefixo).')) return;
   if (a === 'salvarBlitz' && placaForaDaFrota(placaDaBlitz(f)) && falta(avisoDePlacaFora(placaDaBlitz(f)))) return;
