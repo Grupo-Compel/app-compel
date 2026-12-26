@@ -1781,7 +1781,7 @@ document.addEventListener('click', function (ev) {
   if (a === 'enviarBloco') return enviarBloco(b.getAttribute('data-bloco'), 'Enviar agora');
   if (acaoDeDescarte(a, b)) return;
   if (a === 'marcarLido') return marcarAvisoLido(b.getAttribute('data-id'));
-  if (a === 'entendiLocalizacao') { E.usoViu[E.atual.chave] = true; return cascaGravar('usoViu', E.usoViu).then(desenhar); }
+  if (a === 'entendiLocalizacao') { cascaLerPosicao(); E.usoViu[E.atual.chave] = true; return cascaGravar('usoViu', E.usoViu).then(desenhar); }
   if (a === 'relatar') return irRelato();
   if (a === 'voltarDoRelato') { var de = E.relato && TELAS_DE_DENTRO.indexOf(E.relato.de) >= 0 && E.relato.de !== 'relato' ? E.relato.de : 'inicio'; E.relato = null; return irPara(de); }
   if (a === 'anexarPrint') { var i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = function () { anexarPrint(i.files && i.files[0]); }; return i.click(); }

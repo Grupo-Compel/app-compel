@@ -4102,11 +4102,12 @@ TESTES.T128_localizacao_so_depois_do_entendi_e_envia = async function () {
   afirmar((await texto(p)).indexOf('registra onde você está') < 0, 'o aviso não volta');
   await a.ctx.close();
 };
-TESTES.T129_localizacao_sem_permissao_nao_pede_e_o_app_segue = async function () {
+TESTES.T129_localizacao_pede_no_entendi_e_sem_permissao_o_app_segue = async function () {
   var a = await abrirComUso(true, false), p = a.page;
   await p.click('[data-acao="entendiLocalizacao"]');
   await tocarNasAbas(p);
-  afirmar((await p.evaluate('window.__leituras')) === 0, 'pediu a posição sem permissão já dada');
+  // O Entendi pede a permissão uma vez; os toques seguintes, sem ela, não pedem nada.
+  afirmar((await p.evaluate('window.__leituras')) === 1, 'o pedido sai só no Entendi: ' + await p.evaluate('window.__leituras'));
   afirmar((await filaDeUso(p)).length === 0 && !a.L.posicoes.length, 'guardou sem permissão');
   await esperarTexto(p, 'Olá');
   await a.ctx.close();

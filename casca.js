@@ -382,8 +382,8 @@ function cascaLerExif(arquivo) {
    Quem liga e desliga é o SERVIDOR (`localizacaoLigada`, na porta do login), sem versão nova do app. Enquanto ele não
    responder que está ligada, fica desligada, e erro ou servidor antigo desligam. Sem sinal, vale a última resposta, só
    para registrar: antes de enviar pergunta de novo, porque o servidor não recusa os pontos pela chave.
-   Só registra quem já viu o aviso e já tinha dado a permissão de localização: daqui nunca sai o pedido do aparelho, e
-   quem negou usa tudo igual. Nada disto roda no service worker: com o app fechado não há captura nem envio. */
+   Só registra quem já viu o aviso e deu a permissão de localização. O pedido do aparelho sai uma vez só, no toque do
+   "Entendi" (app.js): o registro por toque nunca pede, e quem negou usa tudo igual. Nada disto roda no service worker: com o app fechado não há captura nem envio. */
 var CASCA_AVISO_DE_COLETA = 'Este aplicativo registra onde você está quando usa. Só o administrador consulta, e o registro é guardado enquanto durar o vínculo.';
 var CASCA_USO_MAXIMO = 1000;            // pontos guardados sem sinal, de cada pessoa; o mais velho dela sai
 var CASCA_USO_PERGUNTA_MS = 15 * 60000; // de quanto em quanto tempo o app pergunta se continua ligada
