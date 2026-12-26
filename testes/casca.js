@@ -3997,6 +3997,8 @@ TESTES.T136_sqp_foto_da_equipe_avisa_antes_e_trava_depois = async function () {
     await sqpPreencher(p, {});
     await p.click('[data-acao="salvarSqp"]'); await esperarTexto(p, 'Falta a foto com a equipe');
     await p.click('[data-acao="semFotoEquipe"]'); await p.fill('[data-campo="semFotoMotivo"]', 'não');
+    // O servidor guarda 200 letras: o campo não pode deixar escrever mais (carta 3255).
+    afirmar(await p.getAttribute('[data-campo="semFotoMotivo"]', 'maxlength') === '200', 'o motivo para em 200 letras');
     await p.click('[data-acao="salvarSqp"]'); await esperarTexto(p, 'pelo menos 5 letras');
     afirmar(!(await sqpRegistro(p)), 'nada é gravado enquanto falta');
     await p.fill('[data-campo="semFotoMotivo"]', 'câmera quebrada');
