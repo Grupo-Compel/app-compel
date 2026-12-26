@@ -727,7 +727,7 @@ var MOTIVO_SEM_FOTO_MIN = 5, urlsDaEquipe = {}, lendoFotoDaEquipe = '';
 function regraDaFotoDaEquipe() { var r = S.pacote && S.pacote.fotoDaEquipeSqp; return r && r.desde && hoje() >= r.desde ? r : null; }
 function temMotivoSemFoto(f) { return String(f.semFotoMotivo || '').trim().length >= MOTIVO_SEM_FOTO_MIN; }
 function campoDeMotivo(campo, rotulo, valor) {
-  return '<div class="campo"><label>' + rotulo + '</label><textarea data-campo="' + campo + '" maxlength="300" rows="2" placeholder="Escreva o que aconteceu">' + h(valor || '') + '</textarea></div>';
+  return '<div class="campo"><label>' + rotulo + '</label><textarea data-campo="' + campo + '" maxlength="200" rows="2" placeholder="Escreva o que aconteceu">' + h(valor || '') + '</textarea></div>';
 }
 function blocoDaFotoDaEquipe(f) {
   var regra = regraDaFotoDaEquipe(); if (!regra) return '';

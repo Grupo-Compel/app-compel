@@ -12,7 +12,7 @@
     "ADMIN"
   ],
   "servidor": "SEGURANCA",
-  "versao": "0.9.0",
+  "versao": "0.9.1",
   "entrada": "index.html",
   "arquivos": [
     "index.html",
