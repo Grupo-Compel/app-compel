@@ -3991,11 +3991,13 @@ TESTES.T125_seguranca_sqp_recusado_mostra_a_frase = async function () {
 };
 
 /* ---------- 569: a localização de uso ----------
-   Na cópia do site, a palavra de casca.js passa a 'ligada'; no repositório ela fica 'desligada'. Coordenadas inventadas. */
+   Quem liga e desliga é o servidor (`localizacaoLigada`): sem resposta, fica desligado. Coordenadas inventadas. */
 async function abrirComUso(ligada, permissao) {
   var x = loginComAna(), L = x.L, cpf = x.cpf, atender = L.atender;
   L.posicoes = [];
+  L.ligada = ligada;
   L.atender = function (p) {
+    if (p.acao === 'localizacaoLigada') return L.ligada === null ? { ok: false, erro: 'Ação desconhecida.' } : { ok: true, ligada: L.ligada };
     if (p.acao !== 'enviarPosicoes') return atender(p);
     L.posicoes.push(p);
     return { ok: true, gravadas: p.posicoes.length, repetidas: 0, descartadas: 0 };
@@ -4006,9 +4008,6 @@ async function abrirComUso(ligada, permissao) {
       window.__leituras = 0;
       var g = navigator.geolocation.getCurrentPosition.bind(navigator.geolocation);
       navigator.geolocation.getCurrentPosition = function (a, b, c) { window.__leituras++; return g(a, b, c); };
-    });
-    if (ligada) await ctx.route('**/casca.js', function (r) {
-      r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(RAIZ, 'casca.js'), 'utf8').replace("var CASCA_LOCALIZACAO_DE_USO = 'desligada';", "var CASCA_LOCALIZACAO_DE_USO = 'ligada';") });
     });
   } });
   await entrarCpf(a.page, cpf, 'senha-da-ana');
@@ -4075,6 +4074,82 @@ TESTES.T130_localizacao_sem_sinal_guarda_com_limite_e_manda_depois = async funct
   await p.waitForFunction(function () { return cascaLer('uso').then(function (l) { return !(l || []).length; }); });
   afirmar(a.L.posicoes.every(function (e) { return e.posicoes.length <= 500; }), 'lotes de até 500');
   afirmar(a.L.posicoes.reduce(function (n, e) { return n + e.posicoes.length; }, 0) >= 1000, 'mandou a fila toda');
+  await a.ctx.close();
+};
+
+/* Celular dividido (carta 3082 da Revisão): duas pessoas, uma com a sessão encerrada. Dados inventados. */
+TESTES.T131_localizacao_sessao_encerrada_de_um_nao_trava_o_outro = async function () {
+  var a = await abrirComUso(true, true), p = a.page, atender = a.L.atender;
+  a.L.atender = function (c) { return c.acao === 'enviarPosicoes' && c.sessao === 'sess-encerrada' ? { ok: false, erro: 'Sessão encerrada.' } : atender(c); };
+  await p.evaluate(function () {
+    return cascaLer('pessoas').then(function (ps) {
+      ps.outra = { nome: 'Bia', sessao: 'sess-encerrada' };
+      var quando = new Date(Date.now() - 60000).toISOString();
+      return cascaGravar('pessoas', ps).then(function () { return cascaLer('atual'); }).then(function (atual) {
+        return cascaGravar('uso', [{ chave: 'outra', lat: 1, lng: 1, quando: quando }, { chave: atual.chave, lat: 2, lng: 2, quando: quando }]);
+      });
+    });
+  });
+  await p.evaluate(function () { return cascaEnviarUso(); });
+  var fila = await filaDeUso(p);
+  afirmar(a.L.posicoes.length === 1 && fila.length === 1 && fila[0].chave === 'outra', 'o envio parou na recusa: ' + JSON.stringify(fila.map(function (x) { return x.chave; })));
+  // o limite é de cada pessoa: a fila cheia de uma não empurra a da outra
+  await p.evaluate(function () {
+    var muitos = []; for (var i = 1000; i > 0; i--) muitos.push({ chave: 'terceira', lat: 1, lng: 1, quando: new Date(Date.now() - i * 1000).toISOString() });
+    return cascaMudarUso(function (f) { return f.concat(muitos); });
+  });
+  afirmar((await filaDeUso(p)).some(function (x) { return x.chave === 'outra'; }), 'a fila de uma pessoa apagou a da outra');
+  await a.ctx.close();
+};
+TESTES.T132_localizacao_tirar_os_dados_apaga_o_entendi_de_vez = async function () {
+  var a = await abrirComUso(true, true), p = a.page;
+  await p.click('[data-acao="entendiLocalizacao"]');
+  await p.waitForTimeout(300);
+  var chave = await p.evaluate(function () { return E.atual.chave; });
+  await p.evaluate(function () { window.confirm = function () { return true; }; return esquecerNesteCelular(); });
+  await p.waitForTimeout(300);
+  // outra pessoa aceita depois, sem recarregar o app: o "Entendi" de quem saiu não pode voltar
+  var viu = await p.evaluate(function () { E.atual = { chave: 'outra' }; E.usoViu.outra = true; var v = Object.keys(E.usoViu); E.atual = null; return v; });
+  afirmar(viu.indexOf(chave) < 0, 'o "Entendi" de quem tirou os dados continuou na memória');
+  await a.ctx.close();
+};
+
+TESTES.T133_localizacao_quem_liga_e_desliga_e_o_servidor = async function () {
+  var a = await abrirComUso(null, true), p = a.page;                       // servidor que ainda não sabe responder
+  await tocarNasAbas(p);
+  afirmar((await texto(p)).indexOf('registra onde você está') < 0 && (await p.evaluate('window.__leituras')) === 0, 'sem resposta, fica desligado');
+  a.L.ligada = true;
+  await p.evaluate(function () { return cascaPerguntarUso(true); });
+  await p.click('[data-acao="entendiLocalizacao"]');
+  await p.waitForTimeout(300);
+  await a.ctx.setOffline(true);                                            // sem sinal vale a última resposta
+  await tocarNasAbas(p);
+  afirmar((await filaDeUso(p)).length >= 1, 'sem sinal continua registrando');
+  a.L.ligada = false;
+  await a.ctx.setOffline(false);
+  await p.evaluate(function () { return cascaPerguntarUso(true); });
+  var leituras = await p.evaluate('window.__leituras'), enviados = a.L.posicoes.length;
+  await tocarNasAbas(p);
+  await p.evaluate(function () { return cascaEnviarUso(); });
+  afirmar((await p.evaluate('window.__leituras')) === leituras && a.L.posicoes.length === enviados, 'desligado no servidor, continuou');
+  await a.ctx.close();
+};
+
+TESTES.T134_localizacao_pergunta_antes_de_enviar_e_erro_desliga = async function () {
+  var a = await abrirComUso(true, true), p = a.page;
+  await p.click('[data-acao="entendiLocalizacao"]');
+  await p.waitForTimeout(300);
+  function porPonto() { return p.evaluate(function () { return cascaMudarUso(function (f) { return f.concat([{ chave: E.atual.chave, lat: 3, lng: 3, quando: new Date().toISOString() }]); }); }); }
+  await porPonto();
+  a.L.ligada = false;                                   // desligou no servidor e o app ainda não perguntou
+  var antes = a.L.posicoes.length;
+  await p.evaluate(function () { return cascaEnviarUso(); });
+  afirmar(a.L.posicoes.length === antes && (await filaDeUso(p)).length >= 1, 'enviou sem perguntar antes');
+  a.L.ligada = true;
+  await p.evaluate(function () { return cascaPerguntarUso(true); });
+  a.L.ligada = null;                                    // servidor antigo, ou erro: não captura
+  await p.evaluate(function () { return cascaPerguntarUso(true); });
+  afirmar((await p.evaluate('cascaUsoLigado()')) === false, 'com erro do servidor continuou ligada');
   await a.ctx.close();
 };
 

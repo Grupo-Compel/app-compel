@@ -413,7 +413,7 @@ function esquecerNesteCelular() {
 function tirarOsDados(faltam) {
   desligarNotificacao(true);
   var chave = E.atual.chave, p = E.pessoas[chave], mat = p && p.matricula;
-  delete E.pessoas[E.atual.chave]; E.atual = null; E.escolhida = null;
+  delete E.pessoas[E.atual.chave]; E.atual = null; if (E.usoViu) delete E.usoViu[chave]; E.escolhida = null;
   // O que falta enviar continua no banco do bloco (FRONTEIRA §5.5, cuidado 2); a sessão que o envia fica presa à saída.
   // O registro dos descartes também é da pessoa e sai com os dados dela (Revisão → App nº 6).
   var sessoes = faltam ? cascaMudarSaida(mat, { ate: Date.now() + CASCA_PRAZO_DA_SAIDA }) : Promise.all([cascaEsquecerSessoes(mat), cascaMudarSaida(mat, null)]);
@@ -1430,6 +1430,7 @@ function irPara(tela, ok) {
   E.tela = tela; E.erro = ''; E.ok = ok || ''; E.ajuda = false; E.ocupado = false; E.matricula = null; E.prova = null;
   if (tela === 'avisos') { if (E.avisos && E.avisos.lista) marcarAvisosVistos(); else buscarAvisos(); }
   if (tela === 'inicio' && !E.avisos) buscarAvisos();
+  if (tela === 'inicio') cascaPerguntarUso();
   if (tela !== 'avisos') delete E.avisosNovosAntes;
   if (tela === 'envio') lerEnvio();
   if (tela === 'inicio' || tela === 'avisos') prepararNotificacao();
@@ -1825,6 +1826,7 @@ document.addEventListener('keydown', function (ev) {
 });
 window.addEventListener('online', mudouOSinal);
 window.addEventListener('offline', mudouOSinal);
+window.addEventListener('uso-mudou', function () { if (E.tela === 'inicio') desenhar(); });
 // Um celular que fica aberto de um dia para o outro: ao voltar para o app, a entrada é conferida de novo.
 document.addEventListener('visibilitychange', function () { if (!document.hidden && telaLogada()) { if (!entradaValeHoje()) desenhar(); else atualizarGrade(); } });
 
