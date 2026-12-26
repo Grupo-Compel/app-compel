@@ -3853,7 +3853,7 @@ var SQP_INVENTADAS = [
   { k: 'AV', sec: 'Perdas e qualidade', p: 'Houve perda?', tipo: 'um', op: ['Sim', 'Não'] }
 ];
 var PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-async function sqpAbrir(responder) {
+async function sqpAbrir(responder, noPacote) {
   var perguntas = process.env.SQP_PERGUNTAS ? JSON.parse(require('fs').readFileSync(process.env.SQP_PERGUNTAS, 'utf8')) : SQP_INVENTADAS;
   var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
   var S = novoServidor(), x = loginComAna({ modulos: [SEG] });
@@ -3861,8 +3861,8 @@ async function sqpAbrir(responder) {
     var r = responder && responder(c);
     if (r) return r;
     if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'ss-1', valeAte: new Date(Date.now() + 6 * 36e5).toISOString(), perfil: 'INSPETOR' };
-    if (c.acao === 'pacote') return { ok: true, versao: 'v1', perfil: 'INSPETOR', pessoa: { matricula: '99901', nome: 'Ana Teste Exemplo', funcao: 'Inspetor', perfil: 'INSPETOR' }, exigencias: { epi: true, luvas: 'NAO', veicular: false }, itensEpi: [], perguntasSqp: perguntas,
-      desvios: [{ id: 'D-01', desvio: 'Desvio inventado de sinalização', area: 'Teste', nivel: 'Leve', palavras: ['cone'] }] };
+    if (c.acao === 'pacote') return Object.assign({ ok: true, versao: 'v1', perfil: 'INSPETOR', pessoa: { matricula: '99901', nome: 'Ana Teste Exemplo', funcao: 'Inspetor', perfil: 'INSPETOR' }, exigencias: { epi: true, luvas: 'NAO', veicular: false }, itensEpi: [], perguntasSqp: perguntas,
+      desvios: [{ id: 'D-01', desvio: 'Desvio inventado de sinalização', area: 'Teste', nivel: 'Leve', palavras: ['cone'] }] }, noPacote);
     return { ok: true };
   };
   var a = await abrir(x.L, { servidor: S, comServiceWorker: true }), p = a.page;
@@ -3886,6 +3886,10 @@ async function sqpFoto(p, botao) {
   await p.click(botao);
   await p.setInputFiles('#arquivoFoto', { name: 'foto.png', mimeType: 'image/png', buffer: PIXEL });
 }
+/* Pedido 218: a foto com a equipe. As datas são inventadas: `trava` no passado trava, no futuro só avisa. */
+var SQP_FOTO_TRAVADA = { fotoDaEquipeSqp: { desde: '2020-01-01', trava: '2020-01-15' } };
+var SQP_FOTO_AVISANDO = { fotoDaEquipeSqp: { desde: '2020-01-01', trava: '2999-02-15' } };
+async function sqpEnviou(p) { await p.click('[data-acao="salvarSqp"]'); await esperarTexto(p, 'Inspeção SQP salva'); return (await sqpRegistro(p)).inspecao; }
 /* Responde, pela tela, a primeira obrigatória em branco até não sobrar nenhuma na etapa. */
 async function sqpResponder(p) {
   for (var i = 0; i < 80; i++) {
@@ -3974,6 +3978,60 @@ TESTES.T124_seguranca_sqp_completo_sem_sinal_e_segundo_plano = async function ()
 };
   /* 715, o lado da recusa: com o app aberto, o servidor recusa por resposta faltando; a frase aparece, o registro fica
      no celular como recusado e não é reenviado sozinho. */
+TESTES.T135_sqp_foto_da_equipe_so_aparece_quando_o_servidor_liga = async function () {
+    var a = await sqpAbrir(), p = a.page;
+    await sqpPreencher(p, {});
+    afirmar(!(await p.$('#segFotoEquipe')), 'sem o campo no pacote o bloco não aparece');
+    var i = await sqpEnviou(p);
+    afirmar(!('fotoEquipe' in i) && !('semFotoMotivo' in i), 'e o registro sai como antes');
+    await a.ctx.close();
+};
+TESTES.T136_sqp_foto_da_equipe_avisa_antes_e_trava_depois = async function () {
+    var a = await sqpAbrir(null, SQP_FOTO_AVISANDO), p = a.page;
+    await sqpPreencher(p, {});
+    await esperarTexto(p, 'A partir de 15/02/2999 a inspeção SQP só salva');
+    var i = await sqpEnviou(p);
+    afirmar(!('fotoEquipe' in i) && !('semFotoMotivo' in i), 'avisando, a inspeção sai sem a foto');
+    await a.ctx.close();
+    a = await sqpAbrir(null, SQP_FOTO_TRAVADA); p = a.page;
+    await sqpPreencher(p, {});
+    await p.click('[data-acao="salvarSqp"]'); await esperarTexto(p, 'Falta a foto com a equipe');
+    await p.click('[data-acao="semFotoEquipe"]'); await p.fill('[data-campo="semFotoMotivo"]', 'não');
+    await p.click('[data-acao="salvarSqp"]'); await esperarTexto(p, 'pelo menos 5 letras');
+    afirmar(!(await sqpRegistro(p)), 'nada é gravado enquanto falta');
+    await p.fill('[data-campo="semFotoMotivo"]', 'câmera quebrada');
+    i = await sqpEnviou(p);
+    afirmar(i.semFotoMotivo === 'câmera quebrada' && !('fotoEquipe' in i), 'sai com o motivo: ' + JSON.stringify(i.semFotoMotivo));
+    await a.ctx.close();
+};
+TESTES.T137_sqp_foto_da_equipe_sem_sinal_e_sem_local_sobe_antes_do_registro = async function () {
+    var a = await sqpAbrir(null, SQP_FOTO_TRAVADA), p = a.page, S = a.S;
+    await a.ctx.setOffline(true);
+    await sqpPreencher(p, {});
+    // Arquivo velho (galeria) não entra.
+    await p.evaluate(function () { tirarFotoDaEquipe(new File(['x'], 'velha.jpg', { type: 'image/jpeg', lastModified: 0 }), S.form); });
+    await esperarTexto(p, 'não é de agora');
+    await sqpFoto(p, '[data-acao="fotoEquipe"]'); await esperarTexto(p, 'Guardada no celular');
+    afirmar(await p.getAttribute('#arquivoFoto', 'capture') === 'environment', 'só câmera');
+    var primeira = await p.evaluate(function () { return S.form.fotoEquipe.id; });
+    await sqpFoto(p, '[data-acao="fotoEquipe"]');
+    await sqpEsperar(p, 'a segunda foto', function (id) { return S.form.fotoEquipe.id !== id; }, primeira);
+    await p.fill('[data-campo="semLocalMotivo"]', 'sem GPS no local');
+    if (process.env.CAPTURA) await capturar(p, 'foto-equipe');
+    await p.setViewportSize({ width: 375, height: 812 });
+    var i = await sqpEnviou(p);
+    afirmar(i.fotoEquipe && i.fotoEquipe.id !== primeira && i.fotoEquipe.tiradaEm && i.semLocalMotivo === 'sem GPS no local', 'o registro leva a foto e o motivo: ' + JSON.stringify([i.fotoEquipe, i.semLocalMotivo]));
+    afirmar(i.fotos.indexOf(i.fotoEquipe.id) < 0, 'fora das fotos da inspeção');
+    await a.ctx.setOffline(false);
+    await p.evaluate(function () { return Casca.pedirEnvio(); });
+    for (var n = 0; n < 100 && !S.pedidos.some(function (c) { return c.acao === 'registro'; }); n++) await p.waitForTimeout(100);
+    var ordem = S.pedidos.filter(function (c) { return c.acao === 'foto' || c.acao === 'registro'; }).map(function (c) { return c.acao === 'foto' ? c.foto.id : 'registro'; });
+    afirmar(ordem.indexOf(i.fotoEquipe.id) >= 0 && ordem.indexOf(i.fotoEquipe.id) < ordem.indexOf('registro'), 'a foto sobe antes do registro: ' + ordem.join(','));
+    afirmar(ordem.indexOf(primeira) < 0, 'a foto trocada não sobe');
+    var foto = S.pedidos.filter(function (c) { return c.acao === 'foto' && c.foto.id === i.fotoEquipe.id; })[0].foto;
+    afirmar(foto.idRegistro === (await sqpRegistro(p)).id && foto.meta.tiradaEm === i.fotoEquipe.tiradaEm, 'a foto é do registro e leva a hora dela');
+    await a.ctx.close();
+};
 TESTES.T125_seguranca_sqp_recusado_mostra_a_frase = async function () {
     var frase = 'Falta responder: pergunta que só o servidor conhece';
     var a = await sqpAbrir(function (c) { if (c.acao === 'registro') return { ok: false, recusa: true, erro: frase }; }), p = a.page, S = a.S;
