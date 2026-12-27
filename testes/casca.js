@@ -4022,6 +4022,27 @@ TESTES.T138_seguranca_abre_com_envio_ocupado_e_busca_o_pacote_depois = async fun
     afirmar(await a.page.evaluate(function () { return !!S.pacote; }), 'o pacote chegou');
     await a.ctx.close();
 };
+/* DDS com lista de presença: a participação do cliente vai como 'sim' ou 'nao'; sem resposta vai vazio, nunca 'nao'. */
+TESTES.T139_dds_com_lista_pergunta_se_o_cliente_participou = async function () {
+    var lista = { id: 'DDS-TESTE-1', base: 'Base Teste', dia: new Date().toISOString().slice(0, 10), cab: { tema: 'Tema inventado' }, pessoas: [{ mat: '99901', nome: 'Ana Teste Exemplo' }] };
+    var a = await sqpAbrir(null, { listasDds: [lista] }), p = a.page;
+    var casos = [['', ''], ['sim', 'sim'], ['nao', 'nao']];
+    for (var i = 0; i < casos.length; i++) {
+      var toque = casos[i][0], esperado = casos[i][1];
+      await p.evaluate(function () { S.form = null; ir('dds'); });
+      await p.click('[data-c="lista"][data-v="DDS-TESTE-1"]');
+      await esperarTexto(p, 'Houve participação do cliente?');
+      if (toque) await p.click('[data-c="cliente"][data-v="' + toque + '"]');
+      await p.evaluate(function () { S.form.tema = 'Tema inventado'; S.form.fotoLista = 'foto-inventada'; S.form.paginas = { 1: { linhas: [{ mat: '99901', estado: 'presente' }] } }; desenhar(); });
+      var antes = await p.evaluate(function () { return SEG_BANCO.listar('registros').then(function (l) { return l.map(function (x) { return x.id; }); }); });
+      await p.click('[data-acao="salvarDds"]');
+      await sqpEsperar(p, 'o DDS guardado', function (n) { return SEG_BANCO.listar('registros').then(function (l) { return l.length > n; }); }, antes.length);
+      await sqpEsperar(p, 'a volta ao início', function () { return S.tela === 'inicio'; });
+      var novoReg = await p.evaluate(function (ja) { return SEG_BANCO.listar('registros').then(function (l) { return l.filter(function (x) { return ja.indexOf(x.id) < 0; })[0]; }); }, antes);
+      afirmar(novoReg.dds.cliente === esperado, 'resposta "' + toque + '" foi como ' + JSON.stringify(novoReg.dds.cliente));
+    }
+    await a.ctx.close();
+};
 TESTES.T137_sqp_foto_da_equipe_sem_sinal_e_sem_local_sobe_antes_do_registro = async function () {
     var a = await sqpAbrir(null, SQP_FOTO_TRAVADA), p = a.page, S = a.S;
     await a.ctx.setOffline(true);
