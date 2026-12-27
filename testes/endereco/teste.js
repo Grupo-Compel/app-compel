@@ -36,7 +36,7 @@ function cpfInventado() {
         chegaram.push(c.acao);
         var modulos = [{ modulo: 'SEGURANCA', nome: 'Segurança', url: 'https://exemplo.invalid/seguranca', perfil: perfil, liberado: true },
           { modulo: 'PORTAL', nome: 'Portal', url: 'https://sgi.grupocompel.com.br/portal', perfil: perfil, liberado: true }];
-        var resp = /entrar/i.test(c.acao) ? { ok: true, pessoa: { nome: 'Ana Teste Exemplo', matricula: '99901' }, sessao: 'ss-inventada', valeAte: new Date(Date.now() + 36e5).toISOString(), modulos: modulos } : { ok: true, modulos: modulos, comunicacoes: [] };
+        var resp = c.acao === 'token' ? { ok: true, token: 'tk' } : /entrar/i.test(c.acao) ? { ok: true, pessoa: { nome: 'Ana Teste Exemplo', matricula: '99901' }, sessao: 'ss-inventada', valeAte: new Date(Date.now() + 36e5).toISOString(), modulos: modulos } : { ok: true, modulos: modulos, comunicacoes: [] };
         rota.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(resp) });
       });
       // O que o site já guarda neste domínio antes de o teste abrir.
@@ -60,7 +60,7 @@ function cpfInventado() {
           bancos: (await IDBFactory.prototype.databases.call(indexedDB)).map(function (b) { return b.name; }).sort() };
       });
       // O App conta diários parados por `databases()`: tem de ver os do teste pelo nome dele, e nunca os do site.
-      assert(visto.vistosPeloApp.indexOf('app-compel-casca') >= 0 && visto.vistosPeloApp.indexOf('so-do-site') < 0 && visto.vistosPeloApp.every(function (n) { return n.indexOf('teste-') !== 0; }), 'databases() sem isolar: ' + visto.vistosPeloApp);
+      assert(visto.vistosPeloApp.indexOf('app-compel-casca') >= 0 && visto.vistosPeloApp.indexOf('so-do-site') < 0 && visto.vistosPeloApp.indexOf('site') < 0 && visto.vistosPeloApp.every(function (n) { return n.indexOf('teste-') !== 0; }), 'databases() sem isolar: ' + visto.vistosPeloApp);
       assert(visto.faixa, 'sem a faixa');
       assert.strictEqual(visto.porta, perfil !== 'ADMIN', 'a porta de administrador: ' + perfil);
       assert(!visto.push && !visto.aviso, 'o aviso no aparelho tinha de estar desligado');
