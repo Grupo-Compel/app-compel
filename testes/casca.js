@@ -3853,7 +3853,7 @@ var SQP_INVENTADAS = [
   { k: 'AV', sec: 'Perdas e qualidade', p: 'Houve perda?', tipo: 'um', op: ['Sim', 'Não'] }
 ];
 var PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-async function sqpAbrir(responder, noPacote) {
+async function sqpAbrir(responder, noPacote, antesDoBloco) {
   var perguntas = process.env.SQP_PERGUNTAS ? JSON.parse(require('fs').readFileSync(process.env.SQP_PERGUNTAS, 'utf8')) : SQP_INVENTADAS;
   var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
   var S = novoServidor(), x = loginComAna({ modulos: [SEG] });
@@ -3870,6 +3870,7 @@ async function sqpAbrir(responder, noPacote) {
   await p.reload(); await p.waitForSelector('#corpo .cartao');
   await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
   await p.setViewportSize({ width: 375, height: 812 });
+  if (antesDoBloco) await antesDoBloco(a);
   await p.goto(base + '/blocos/seguranca/index.html'); await sqpEsperar(p, 'o bloco abrir com pacote e sessão', function () { return typeof S !== 'undefined' && !!S.pacote && S.sessaoOk; });
   a.S = S; a.perguntas = perguntas;
   return a;
@@ -4004,6 +4005,21 @@ TESTES.T136_sqp_foto_da_equipe_avisa_antes_e_trava_depois = async function () {
     await p.fill('[data-campo="semFotoMotivo"]', 'câmera quebrada');
     i = await sqpEnviou(p);
     afirmar(i.semFotoMotivo === 'câmera quebrada' && !('fotoEquipe' in i), 'sai com o motivo: ' + JSON.stringify(i.semFotoMotivo));
+    await a.ctx.close();
+};
+/* O envio já em curso (o do Início, ou o do segundo plano) quando o bloco abre: a tela tem de pedir o pacote de novo
+   quando a trava soltar, e não ficar no "Início do app" sem nada. */
+TESTES.T138_seguranca_abre_com_envio_ocupado_e_busca_o_pacote_depois = async function () {
+    var outra;
+    var a = await sqpAbrir(null, {}, async function (x) {
+      outra = await x.ctx.newPage(); await outra.goto(base + '/manifest.webmanifest');
+      await outra.evaluate(function () {
+        return new Promise(function (pegou) {
+          navigator.locks.request('app-compel-enviar-seguranca', function () { pegou(); return new Promise(function (solta) { setTimeout(solta, 4000); }); });
+        });
+      });
+    });
+    afirmar(await a.page.evaluate(function () { return !!S.pacote; }), 'o pacote chegou');
     await a.ctx.close();
 };
 TESTES.T137_sqp_foto_da_equipe_sem_sinal_e_sem_local_sobe_antes_do_registro = async function () {
