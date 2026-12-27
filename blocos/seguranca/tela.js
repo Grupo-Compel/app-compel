@@ -61,7 +61,8 @@ Casca.iniciar('seguranca').then(function (r) {
     Casca.aoMudarOSinal(function (comSinal) { if (comSinal) garantirSessao().then(function () { enviarEAtualizar(0); }); });
     setInterval(function () { carregarLocal().then(redesenharSeSeguro); }, 20000);
     return garantirSessao();
-  }).then(function () { desenhar(); if (Casca.sinal()) Casca.pedirEnvio().then(function () { return carregarLocal(); }).then(desenhar); });
+  // Com outro envio em curso (o do Início, o do segundo plano) o pedido volta `ocupado` sem buscar o pacote: tem de insistir.
+  }).then(function () { desenhar(); if (Casca.sinal()) enviarEAtualizar(0); });
 });
 
 /* A sessão em si fica com a casca, e não aqui (casca 1.7): este banco guarda só a marca "a sessão desta pessoa
