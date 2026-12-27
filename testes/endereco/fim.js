@@ -3,7 +3,7 @@
   'use strict';
   var faixa = document.createElement('div');
   faixa.id = 'faixaDeTeste';
-  faixa.textContent = 'TESTE · o que você salvar vai para a base de verdade';
+  faixa.textContent = 'TESTE · nada do que você fizer aqui é salvo';
   faixa.style.cssText = 'position:sticky;top:0;z-index:2000000000;background:#FFD400;color:#231F20;font:600 13px/1.3 system-ui,sans-serif;text-align:center;padding:6px 8px';
   document.body.insertBefore(faixa, document.body.firstChild);
 

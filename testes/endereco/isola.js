@@ -32,6 +32,34 @@
     travas.request = function (nome, a, b) { return b === undefined ? pedir(P + nome, a) : pedir(P + nome, a, b); };
   }
 
+  /* NADA É SALVO (Linha, 26/12/2026): o teste fala com o servidor de verdade, e uma inspeção de teste entraria nos números
+     do SQP. Só passam a entrada e as consultas desta lista; o resto, inclusive verbo novo que ninguém listou, é recusado
+     aqui mesmo, sem sair do aparelho. Vale na tela e no envio em segundo plano. */
+  var SO_CONSULTA = ['entrar', 'loginPedeMatricula', 'modulos', 'sessaoDoNucleo', 'token', 'localizacaoLigada', 'chaveDaNotificacao',
+    'avisos', 'agenda', 'pacote', 'documento', 'testar', 'frota_listar_placas_ativas', 'meusCaixas', 'caixa', 'classificacoes',
+    'minhasPerguntas', 'quemResponde'];
+  var FRASE = 'teste: nada foi salvo';
+  var buscar = g.fetch.bind(g);
+  function avisarNaTela() {
+    if (!g.document || !g.document.body) return;
+    var a = g.document.getElementById('avisoDeTeste') || g.document.createElement('div');
+    a.id = 'avisoDeTeste'; a.textContent = FRASE;
+    a.style.cssText = 'position:fixed;left:16px;right:16px;bottom:88px;z-index:2050000000;background:#231F20;color:#fff;font:600 15px/1.4 system-ui,sans-serif;text-align:center;padding:12px;border-radius:12px';
+    g.document.body.appendChild(a);
+    clearTimeout(g.relogioDoAvisoDeTeste);
+    g.relogioDoAvisoDeTeste = setTimeout(function () { a.remove(); }, 6000);
+  }
+  g.fetch = function (req, op) {
+    var metodo = String((op && op.method) || (req && req.method) || 'GET').toUpperCase();
+    if (metodo === 'GET' || metodo === 'HEAD') return buscar(req, op);
+    var acao = '';
+    try { acao = String(JSON.parse(op.body).acao || ''); } catch (e) { /* corpo que não se lê é recusado */ }
+    if (SO_CONSULTA.indexOf(acao) >= 0) return buscar(req, op);
+    avisarNaTela();
+    // `recusa` e `permanente`: a fila marca o registro com a frase e não fica tentando de novo.
+    return Promise.resolve(new Response(JSON.stringify({ ok: false, recusa: true, permanente: true, erro: FRASE }), { headers: { 'Content-Type': 'application/json' } }));
+  };
+
   // Sem aviso no aparelho no teste: a permissão vale para o domínio inteiro e a inscrição iria para o servidor de verdade.
   if (g.document) { delete g.PushManager; delete g.Notification; }
 })(self);

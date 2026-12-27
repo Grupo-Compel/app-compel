@@ -30,8 +30,10 @@ function cpfInventado() {
     for (var perfil of ['ADMIN', 'INSPETOR']) {
       var ctx = await navegador.newContext({ viewport: { width: 375, height: 812 } });
       var p = await ctx.newPage(), erros = []; p.on('pageerror', function (e) { erros.push(e.message); });
+      var chegaram = [];
       await ctx.route('https://sgi.grupocompel.com.br/**', function (rota) {
         var c = JSON.parse(rota.request().postData() || '{}');
+        chegaram.push(c.acao);
         var modulos = [{ modulo: 'SEGURANCA', nome: 'Segurança', url: 'https://exemplo.invalid/seguranca', perfil: perfil, liberado: true }];
         var resp = /entrar/i.test(c.acao) ? { ok: true, pessoa: { nome: 'Ana Teste Exemplo', matricula: '99901' }, sessao: 'ss-inventada', valeAte: new Date(Date.now() + 36e5).toISOString(), modulos: modulos } : { ok: true, modulos: modulos, comunicacoes: [] };
         rota.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(resp) });
@@ -63,6 +65,18 @@ function cpfInventado() {
       assert(visto.bancos.indexOf('teste-app-compel-casca') >= 0 && visto.bancos.indexOf('app-compel-casca') < 0, 'bancos: ' + visto.bancos);
       if (capturas) await p.screenshot({ path: path.join(capturas, 'teste-' + perfil + '-375.png') });
       if (perfil === 'ADMIN') {
+        // Nada se grava: nem pela tela, nem pelo envio em segundo plano, nem com verbo que ninguém listou.
+        var gravar = function () {
+          return Promise.all(['registro', 'foto', 'salvarCompromisso', 'marcarAvisoLido', 'enviarPosicoes', 'verboNovo'].map(function (acao) {
+            return cascaPostar('https://sgi.grupocompel.com.br/x', { acao: acao }, {});
+          }));
+        };
+        var naTela = await p.evaluate(gravar), noFundo = await ctx.serviceWorkers()[0].evaluate(gravar);
+        naTela.concat(noFundo).forEach(function (r) { assert(r.ok === false && r.recusa && r.erro === 'teste: nada foi salvo', 'gravação não recusada: ' + JSON.stringify(r)); });
+        assert.strictEqual(await p.textContent('#avisoDeTeste'), 'teste: nada foi salvo');
+        assert(chegaram.indexOf('entrar') >= 0, 'a entrada tinha de chegar');
+        assert.deepStrictEqual(chegaram.filter(function (a) { return ['registro', 'foto', 'salvarCompromisso', 'marcarAvisoLido', 'enviarPosicoes', 'verboNovo'].indexOf(a) >= 0; }), [], 'gravação chegou ao servidor');
+        if (capturas) await p.screenshot({ path: path.join(capturas, 'teste-nada-salvo-375.png') });
         await p.goto(base + '/app-teste/blocos/seguranca/index.html');
         await p.waitForFunction(function () { return typeof regraDaFotoDaEquipe === 'function' && !!regraDaFotoDaEquipe(); }, null, { timeout: 15000 });
         assert(await p.evaluate(function () { var r = regraDaFotoDaEquipe(); return r.desde === hoje() && r.trava === hoje() && !!document.getElementById('faixaDeTeste'); }), 'bloco Segurança: foto ligada e faixa');
