@@ -1325,7 +1325,9 @@ function telaDds() {
   if (!listas.length) return aviso + '<div class="aviso atencao">Nenhuma lista do DDS dos últimos 7 dias chegou a este celular. A lista é gerada no sistema (tela "Lista do DDS"), impressa, e chega ao celular no próximo sinal.</div>' +
     '<button type="button" class="btn secundario" data-acao="buscarPacote">Buscar as listas agora</button>' + antigo;
   var html = aviso + '<div class="cartao"><b>Qual lista?</b>' + listas.map(function (l) { return '<button type="button" class="seg-opcao' + (f.lista === l.id ? ' ativo' : '') + '" data-acao="campo" data-c="lista" data-v="' + h(l.id) + '">' + h(l.base) + ' · ' + h(l.cab.data) + ' · ' + l.pessoas.length + ' pessoas</button>'; }).join('') +
-    campoDoTema(f) + '</div>';
+    campoDoTema(f) +
+    // Mesmo texto da tela do site. Não é obrigatória, e sem resposta vai vazio: nunca "não" (Linha, 26/12/2026).
+    '<div><b>Houve participação do cliente?</b></div><div class="seg-tres">' + [['sim', 'Sim'], ['nao', 'Não']].map(function (x) { return '<button type="button" class="chip' + (f.cliente === x[0] ? ' ativo' : '') + '" data-acao="campo" data-c="cliente" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div></div>';
   if (!f.lista) return html + antigo;
   var lista = listas.filter(function (l) { return l.id === f.lista; })[0], lays = FolhaLista.layout(lista.pessoas, lista.cab);
   html += '<div class="cartao"><b>Fotografe cada página assinada</b><p class="seg-sub">Toque na página: o celular pergunta se é para tirar a foto agora ou pegar da galeria.</p><div class="seg-tres">' + lays.map(function (l, i) { return '<button type="button" class="btn ' + (f.paginas[i + 1] ? 'secundario' : '') + ' auto" data-acao="fotoPagina" data-p="' + (i + 1) + '">Página ' + (i + 1) + (f.paginas[i + 1] ? ' ✓' : '') + '</button>'; }).join('') + '</div>' +
@@ -1750,6 +1752,6 @@ document.addEventListener('click', function (ev) {
       pres.push({ matricula: l.mat, estado: est, como: l.estado === 'conferir' ? 'confirmado' : 'leitura', confirmadoPor: l.estado === 'conferir' ? S.pessoa.matricula : '', tintaBola: l.tinta_bola, assinatura: l.assinatura, avisos: l.avisos || [] });
     }); });
     Object.keys(f.manuais).forEach(function (ln) { if (f.manuais[ln]) pres.push({ matricula: f.manuais[ln], estado: 'presente', como: 'confirmado', confirmadoPor: S.pessoa.matricula, avisos: ['escrita à mão na linha ' + ln] }); });
-    return concluir({ id: f.id, tipo: 'dds', dds: { onde: f.onde, tema: f.tema, conduziu: S.pessoa.matricula, fotoLista: f.fotoLista, idLista: f.lista, presencas: pres } }, 'Presença no DDS salva, com a foto da lista.');
+    return concluir({ id: f.id, tipo: 'dds', dds: { onde: f.onde, tema: f.tema, conduziu: S.pessoa.matricula, fotoLista: f.fotoLista, idLista: f.lista, cliente: f.cliente || '', presencas: pres } }, 'Presença no DDS salva, com a foto da lista.');
   }
 });
