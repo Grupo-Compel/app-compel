@@ -34,7 +34,8 @@ function cpfInventado() {
       await ctx.route('https://sgi.grupocompel.com.br/**', function (rota) {
         var c = JSON.parse(rota.request().postData() || '{}');
         chegaram.push(c.acao);
-        var modulos = [{ modulo: 'SEGURANCA', nome: 'Segurança', url: 'https://exemplo.invalid/seguranca', perfil: perfil, liberado: true }];
+        var modulos = [{ modulo: 'SEGURANCA', nome: 'Segurança', url: 'https://exemplo.invalid/seguranca', perfil: perfil, liberado: true },
+          { modulo: 'PORTAL', nome: 'Portal', url: 'https://sgi.grupocompel.com.br/portal', perfil: perfil, liberado: true }];
         var resp = /entrar/i.test(c.acao) ? { ok: true, pessoa: { nome: 'Ana Teste Exemplo', matricula: '99901' }, sessao: 'ss-inventada', valeAte: new Date(Date.now() + 36e5).toISOString(), modulos: modulos } : { ok: true, modulos: modulos, comunicacoes: [] };
         rota.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(resp) });
       });
@@ -42,6 +43,7 @@ function cpfInventado() {
       await p.goto(base + '/vazio.html');
       await p.evaluate(async function () {
         await (await caches.open('operacao-campo-9')).put('/operacao/celular', new Response('do site'));
+        await new Promise(function (ok) { var r = indexedDB.open('so-do-site', 1); r.onsuccess = function () { r.result.close(); ok(); }; });
         await new Promise(function (ok) { var r = indexedDB.open('operacao-campo', 1); r.onupgradeneeded = function () { r.result.createObjectStore('do_site'); }; r.onsuccess = function () { r.result.close(); ok(); }; });
       });
       await p.goto(base + '/app-teste/');
@@ -54,8 +56,11 @@ function cpfInventado() {
       var visto = await p.evaluate(async function () {
         return { faixa: !!document.getElementById('faixaDeTeste'), porta: !!document.getElementById('portaDeTeste'), aviso: !!document.getElementById('cartaoNotificacao'),
           push: 'PushManager' in window, caches: await (async function () { return (await CacheStorage.prototype.keys.call(caches)).sort(); })(),
-          bancos: (await indexedDB.databases()).map(function (b) { return b.name; }).sort() };
+          vistosPeloApp: (await indexedDB.databases()).map(function (b) { return b.name; }),
+          bancos: (await IDBFactory.prototype.databases.call(indexedDB)).map(function (b) { return b.name; }).sort() };
       });
+      // O App conta diários parados por `databases()`: tem de ver os do teste pelo nome dele, e nunca os do site.
+      assert(visto.vistosPeloApp.indexOf('app-compel-casca') >= 0 && visto.vistosPeloApp.indexOf('so-do-site') < 0 && visto.vistosPeloApp.every(function (n) { return n.indexOf('teste-') !== 0; }), 'databases() sem isolar: ' + visto.vistosPeloApp);
       assert(visto.faixa, 'sem a faixa');
       assert.strictEqual(visto.porta, perfil !== 'ADMIN', 'a porta de administrador: ' + perfil);
       assert(!visto.push && !visto.aviso, 'o aviso no aparelho tinha de estar desligado');
@@ -77,10 +82,29 @@ function cpfInventado() {
         assert(chegaram.indexOf('entrar') >= 0, 'a entrada tinha de chegar');
         assert.deepStrictEqual(chegaram.filter(function (a) { return ['registro', 'foto', 'salvarCompromisso', 'marcarAvisoLido', 'enviarPosicoes', 'verboNovo'].indexOf(a) >= 0; }), [], 'gravação chegou ao servidor');
         if (capturas) await p.screenshot({ path: path.join(capturas, 'teste-nada-salvo-375.png') });
+        // Tela do site não abre: ela é a de verdade, sem faixa, e grava.
+        var onde = p.url(), telaDoSite = 'https://sgi.grupocompel.com.br/portal';
+        async function nadaAbriu(como) {
+          await p.waitForTimeout(700);
+          assert.strictEqual(ctx.pages().length, 1, 'abriu uma aba: ' + como + ' ' + ctx.pages().map(function (x) { return x.url(); }));
+          assert.strictEqual(p.url(), onde, 'saiu do teste: ' + como);
+          assert((await p.textContent('body')).indexOf('tela do site não abre') >= 0, 'sem o porquê na tela: ' + como);
+          await p.evaluate(function () { var a = document.getElementById('avisoDeTeste'); if (a) a.remove(); E.erro = ''; desenhar(); });
+        }
+        await p.evaluate(function () { abrirModulo(pessoaAtual().modulos.map(function (m) { return m.modulo; }).indexOf('PORTAL')); }); await nadaAbriu('cartão');
+        await p.evaluate(function () { NOTIF.abrir = { modulo: 'PORTAL', caminho: '/portal/avisos' }; abrirAvisoPendente(); }); await nadaAbriu('aviso do aparelho');
+        for (var alvo of ['_blank', '_self']) {
+          await p.evaluate(function (x) { var a = document.createElement('a'); a.id = 'linkDoSite'; a.href = x.href; a.target = x.alvo; a.textContent = 'Abrir'; document.getElementById('faixaDeTeste').after(a); }, { href: telaDoSite, alvo: alvo });
+          await p.click('#linkDoSite'); await nadaAbriu('link ' + alvo);
+          await p.evaluate(function () { document.getElementById('linkDoSite').remove(); });
+        }
         await p.goto(base + '/app-teste/blocos/seguranca/index.html');
         await p.waitForFunction(function () { return typeof regraDaFotoDaEquipe === 'function' && !!regraDaFotoDaEquipe(); }, null, { timeout: 15000 });
         assert(await p.evaluate(function () { var r = regraDaFotoDaEquipe(); return r.desde === hoje() && r.trava === hoje() && !!document.getElementById('faixaDeTeste'); }), 'bloco Segurança: foto ligada e faixa');
         if (capturas) await p.screenshot({ path: path.join(capturas, 'teste-seguranca-375.png') });
+        var r = await p.evaluate(function () { return Casca.abrirSistema(); });
+        await p.waitForTimeout(700);
+        assert(ctx.pages().length === 1 && /tela do site não abre/.test(r.erro || ''), 'Abrir o sistema no bloco: ' + JSON.stringify(r) + ' · abas ' + ctx.pages().length);
       }
       assert.deepStrictEqual(erros, [], 'erros na página');
       console.log('  ok    ' + perfil);

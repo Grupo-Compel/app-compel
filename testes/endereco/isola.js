@@ -7,6 +7,15 @@
   var fab = g.indexedDB, abrir = fab.open.bind(fab), apagar = fab.deleteDatabase.bind(fab);
   fab.open = function (nome, versao) { return versao === undefined ? abrir(P + nome) : abrir(P + nome, versao); };
   fab.deleteDatabase = function (nome) { return apagar(P + nome); };
+  // A casca conta os diários parados por `databases()`: só os do teste, pelo nome que ela conhece.
+  if (fab.databases) {
+    var listar = fab.databases.bind(fab);
+    fab.databases = function () {
+      return listar().then(function (l) {
+        return l.filter(function (d) { return d.name.indexOf(P) === 0; }).map(function (d) { return { name: d.name.slice(P.length), version: d.version }; });
+      });
+    };
+  }
 
   var cs = g.caches;
   if (cs) {
@@ -40,15 +49,16 @@
     'minhasPerguntas', 'quemResponde'];
   var FRASE = 'teste: nada foi salvo';
   var buscar = g.fetch.bind(g);
-  function avisarNaTela() {
+  function avisarNaTela(frase) {
     if (!g.document || !g.document.body) return;
     var a = g.document.getElementById('avisoDeTeste') || g.document.createElement('div');
-    a.id = 'avisoDeTeste'; a.textContent = FRASE;
+    a.id = 'avisoDeTeste'; a.textContent = frase || FRASE;
     a.style.cssText = 'position:fixed;left:16px;right:16px;bottom:88px;z-index:2050000000;background:#231F20;color:#fff;font:600 15px/1.4 system-ui,sans-serif;text-align:center;padding:12px;border-radius:12px';
     g.document.body.appendChild(a);
     clearTimeout(g.relogioDoAvisoDeTeste);
     g.relogioDoAvisoDeTeste = setTimeout(function () { a.remove(); }, 6000);
   }
+  g.avisarNoTeste = avisarNaTela;
   g.fetch = function (req, op) {
     var metodo = String((op && op.method) || (req && req.method) || 'GET').toUpperCase();
     if (metodo === 'GET' || metodo === 'HEAD') return buscar(req, op);
