@@ -4471,6 +4471,25 @@ TESTES.T148_voltar_com_so_escolha_ou_foto_pergunta = async function () {
     }
   };
 
+/* Carta 3516, leve: o servidor recusa a primeira sessão do bloco e aceita a segunda. */
+TESTES.T149_veiculo_retido_sessao_recusada_renova_e_repete = async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page, emitidas = 0, usadas = [], encerrada = '';
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sg-' + (++emitidas), valeAte: new Date(Date.now() + 864e5).toISOString(), perfil: 'INSPETOR' };
+      if (c.acao !== 'retidos') return { ok: true };
+      usadas.push(c.sessao);
+      if (c.sessao === encerrada) return { ok: false, sessaoExpirada: true, erro: 'Sessão encerrada.' };
+      return { ok: true, rodouConferido: true, itens: [{ id: 'r1', placa: 'ABC1D23', base: 'Base Exemplo', itens: 'Pneu sem condição de uso', retidaEm: '2026-12-23T11:40:00.000Z', quem: '', rodouRetida: null, temFoto: false }] };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Você tem 1 veículo retido', '#janelaRetidos');
+    // Com a sessão já guardada, o servidor passa a recusá-la: abrir a lista renova e repete o pedido.
+    encerrada = 'sg-1'; usadas = [];
+    await p.click('#janelaRetidos [data-acao="verRetidos"]'); await esperarTexto(p, 'Veículos retidos (1)');
+    await p.waitForTimeout(800);
+    afirmar(usadas.join(',') === 'sg-1,sg-2', 'renovou e repetiu uma vez: ' + usadas.join(','));
+  };
+
 var ESPERANDO = { T19_nenhum_texto_no_vermelho_da_marca: 'o texto vermelho da folha do Núcleo em --vermelho-forte' };
 
 (async function () {
