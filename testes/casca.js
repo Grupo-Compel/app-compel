@@ -175,7 +175,7 @@ function novoLogin() {
         return { ok: true, modulos: L.gradeModulos };
       case 'loginPedeMatricula':
         if (L.pedeNovo === undefined) return { ok: false, erro: 'Ação desconhecida.' };
-        return { ok: true, pede: L.pedeNovo };
+        return L.confirmaEmail ? { ok: true, pede: L.pedeNovo, confirmaEmail: true } : { ok: true, pede: L.pedeNovo };
       case 'criarSenha':
         if (!p) return { ok: false, erro: 'CPF não encontrado.' };
         if (p.senha) return { ok: false, erro: 'Você já tem senha.' };
@@ -186,6 +186,14 @@ function novoLogin() {
         // A segunda confirmação (decisão 273): `L.prova` = 'CODIGO' ou 'NASCIMENTO' liga, como a chave do login.
         if (L.prova === 'CODIGO' && corpo.codigo !== '123456') return { ok: false, pedirProva: 'CODIGO', erro: corpo.codigo ? 'Não foi possível confirmar seus dados.' : 'Mandamos um código para an***@e***.com.' };
         if (L.prova === 'NASCIMENTO' && corpo.nascimento !== '31/05/1990') return { ok: false, pedirProva: 'NASCIMENTO', erro: corpo.nascimento ? 'Não foi possível confirmar seus dados.' : 'Informe a sua data de nascimento.' };
+        // 823: a confirmação do e-mail, na forma do login (perguntar, trocar, mandar o código).
+        if (L.confirmaEmail) {
+          if (!corpo.comConfirmacao) return { ok: false, erro: 'Atualize o App para criar a senha.' };
+          if (!corpo.emailCerto) return { ok: false, pedirProva: 'EMAIL_CERTO', onde: 'an***@exemplo.com', erro: 'Este e-mail está certo?' };
+          if (corpo.emailCerto === 'NAO' && !(corpo.conta === '432X' && corpo.nascimento === '31/05/1990' && corpo.emailNovo)) return { ok: false, pedirProva: 'TROCA', erro: corpo.conta ? 'Não foi possível confirmar seus dados.' : 'Para trocar o e-mail, confirme os seus dados.' };
+          if (corpo.codigo !== '123456') return { ok: false, pedirProva: 'CODIGO', erro: corpo.codigo ? 'Não foi possível confirmar seus dados.' : 'Mandamos um código para o e-mail.' };
+          p.senha = corpo.senha; p.email = corpo.emailCerto === 'NAO' ? corpo.emailNovo : 'ficha'; return L.resposta(p);
+        }
         p.senha = corpo.senha; p.email = corpo.email; return L.resposta(p);
       case 'trocarSenha':
         if (!p || p.senha !== corpo.senhaAtual) return { ok: false, erro: 'A senha atual não confere.' };
@@ -2602,6 +2610,56 @@ var TESTES = {
       afirmar((await p.evaluate(function () { return E.prova; })) === null, 'o campo não fica armado depois');
       await a.ctx.close();
     }
+  },
+  /* 823: "Este e-mail está certo?" no primeiro acesso, com os dois caminhos. A resposta segue junto em todo passo. */
+  T127_primeiro_acesso_confirma_o_email: async function () {
+    var x = loginComAna(); x.L.pessoas[x.cpf].senha = ''; x.L.confirmaEmail = true; x.L.pedeNovo = false;
+    var a = await abrir(x.L, { largura: 360 }), p = a.page;
+    var ultimo = function () { return x.L.pedidos.filter(function (q) { return q.acao === 'criarSenha'; }).pop(); };
+    var valor = function (s) { return p.$eval(s, function (c) { return c.value; }); };
+    var foto = async function (n) { if (!process.env.CAPTURAS) return; await p.setViewportSize({ width: 375, height: 812 }); await p.evaluate(function () { window.scrollTo(0, 0); }); await p.screenshot({ path: path.join(process.env.CAPTURAS, n + '_375.png'), fullPage: true }); await p.setViewportSize({ width: 360, height: 740 }); };
+    await p.click('[data-acao="irPrimeiro"]'); await p.waitForSelector('#senha2');
+    await p.waitForTimeout(600);
+    await foto('1_primeiro_acesso');
+    afirmar(!(await p.$('#email')), 'com a confirmação ligada, o e-mail não é pedido');
+    await p.fill('#cpf', x.cpf); await p.fill('#senha', 'senha-nova-1'); await p.fill('#senha2', 'senha-nova-1');
+    await p.click('[data-acao="criarSenha"]'); await p.waitForSelector('[data-acao="emailSim"]');
+    await esperarTexto(p, 'an***@exemplo.com');
+    await foto('2_este_email_esta_certo');
+    afirmar(!(await p.$('[data-acao="criarSenha"]')) && !(await p.$('#ok')) && !(await p.$('#erro')), 'na pergunta só há Sim e Não, sem faixa repetindo a frase');
+    var antes = x.L.pedidos.length;
+    await p.press('#senha2', 'Enter'); await p.waitForTimeout(300);
+    afirmar(x.L.pedidos.length === antes, 'o Enter não responde a pergunta do e-mail');
+    await p.click('[data-acao="emailSim"]'); await p.waitForSelector('#codigoEmail');
+    afirmar(ultimo().emailCerto === 'SIM' && ultimo().comConfirmacao === true && !(await p.$('[data-acao="corrigirEmail"]')), 'Sim vai ao login');
+    afirmar(!!(await p.$('#ok')) && !(await p.$('#erro')), 'mandar o código é aviso, não erro');
+    // Trocar o CPF larga a resposta sobre o e-mail da outra pessoa.
+    await p.fill('#cpf', '111'); await p.fill('#cpf', x.cpf);
+    await p.click('[data-acao="criarSenha"]'); await p.waitForSelector('[data-acao="emailSim"]');
+    afirmar(ultimo().emailCerto === undefined, 'outro CPF não herda a resposta');
+    await p.click('[data-acao="emailNao"]'); await p.waitForSelector('#emailNovo');
+    await foto('3_trocar_o_email');
+    await p.fill('#nascimento', '31051990'); await p.fill('#conta', '432X'); await p.fill('#emailNovo', 'nova@exemplo.com'); await p.fill('#emailNovo2', 'nova@exemplo.com');
+    await foto('4_trocar_preenchido');
+    await p.fill('#nascimento', ''); await p.fill('#conta', ''); await p.fill('#emailNovo', ''); await p.fill('#emailNovo2', '');
+    antes = x.L.pedidos.length;
+    await p.click('[data-acao="criarSenha"]'); await esperarTexto(p, 'Preencha os quatro campos.');
+    await p.fill('#nascimento', '31051990'); await p.type('#conta', '43a2x9'); await p.fill('#emailNovo', 'nova@exemplo.com'); await p.fill('#emailNovo2', 'outra@exemplo.com');
+    afirmar((await valor('#conta')) === '432x9', 'a conta aceita só números e X, até 5');
+    await p.fill('#emailNovo2', 'nova@exemplo.com'); await p.fill('#conta', '432X'); await p.fill('#conta', '432x9'); await p.fill('#emailNovo2', 'outra@exemplo.com');
+    await p.click('[data-acao="criarSenha"]'); await esperarTexto(p, 'não são iguais');
+    afirmar(x.L.pedidos.length === antes, 'campo faltando ou e-mails diferentes não vão ao login');
+    await p.fill('#conta', '432X'); await p.fill('#emailNovo2', 'nova@exemplo.com');
+    await p.click('[data-acao="criarSenha"]'); await p.waitForSelector('#codigoEmail');
+    await foto('5_codigo');
+    await p.click('[data-acao="corrigirEmail"]'); await p.waitForSelector('#emailNovo');
+    afirmar((await valor('#emailNovo')) === 'nova@exemplo.com' && (await valor('#conta')) === '432X' && (await valor('#senha2')) === 'senha-nova-1', 'o digitado volta para consertar');
+    await p.click('[data-acao="criarSenha"]'); await p.waitForSelector('#codigoEmail');
+    await p.fill('#codigoEmail', '123456'); await p.click('[data-acao="criarSenha"]'); await esperarTexto(p, 'Olá, Ana');
+    var f = ultimo();
+    afirmar(f.emailCerto === 'NAO' && f.codigo === '123456' && f.emailNovo === 'nova@exemplo.com' && f.conta === '432X' && f.nascimento === '31/05/1990' && f.email === '', 'o código vai com a troca inteira: ' + JSON.stringify(Object.keys(f)));
+    afirmar(x.L.pessoas[x.cpf].email === 'nova@exemplo.com', 'o e-mail novo é o que fica');
+    await a.ctx.close();
   },
   T51_matricula_de_quem_nao_tem_senha: async function () {
     var x = loginComAna(); x.L.exigeMatricula = true; x.L.pessoas[x.cpf].senha = '';
