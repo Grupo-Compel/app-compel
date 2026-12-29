@@ -82,6 +82,13 @@ function cpfInventado() {
         assert(chegaram.indexOf('entrar') >= 0, 'a entrada tinha de chegar');
         assert.deepStrictEqual(chegaram.filter(function (a) { return ['registro', 'foto', 'salvarCompromisso', 'marcarAvisoLido', 'enviarPosicoes', 'verboNovo'].indexOf(a) >= 0; }), [], 'gravação chegou ao servidor');
         if (capturas) await p.screenshot({ path: path.join(capturas, 'teste-nada-salvo-375.png') });
+        // Veículo retido (231): ver passa (senão o App avisaria "nada foi salvo" só de abrir); decidir e relatar não.
+        await p.evaluate(function () { return Promise.all(['retidos', 'fotoRetido'].map(function (acao) { return cascaPostar('https://sgi.grupocompel.com.br/x', { acao: acao }, {}); })); });
+        assert(chegaram.indexOf('retidos') >= 0 && chegaram.indexOf('fotoRetido') >= 0, 'a consulta dos retidos tinha de chegar: ' + chegaram);
+        var presos = ['liberarRetido', 'manterRetido', 'enviarRelato'];
+        (await p.evaluate(function (l) { return Promise.all(l.map(function (acao) { return cascaPostar('https://sgi.grupocompel.com.br/x', { acao: acao }, {}); })); }, presos))
+          .forEach(function (r) { assert(r.ok === false && r.erro === 'teste: nada foi salvo', 'decisão não recusada: ' + JSON.stringify(r)); });
+        assert.deepStrictEqual(chegaram.filter(function (a) { return presos.indexOf(a) >= 0; }), [], 'decisão chegou ao servidor');
         // Tela do site não abre: ela é a de verdade, sem faixa, e grava.
         var onde = p.url(), telaDoSite = 'https://sgi.grupocompel.com.br/portal';
         async function nadaAbriu(como) {

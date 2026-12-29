@@ -46,7 +46,7 @@
      aqui mesmo, sem sair do aparelho. Vale na tela e no envio em segundo plano. */
   var SO_CONSULTA = ['entrar', 'loginPedeMatricula', 'modulos', 'sessaoDoNucleo', 'token', 'localizacaoLigada', 'chaveDaNotificacao',
     'avisos', 'agenda', 'pacote', 'documento', 'testar', 'frota_listar_placas_ativas', 'meusCaixas', 'caixa', 'classificacoes',
-    'minhasPerguntas', 'quemResponde'];
+    'minhasPerguntas', 'quemResponde', 'retidos', 'fotoRetido'];
   var FRASE = 'teste: nada foi salvo';
   var buscar = g.fetch.bind(g);
   function avisarNaTela(frase) {
