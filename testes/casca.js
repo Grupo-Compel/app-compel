@@ -1517,11 +1517,21 @@ var TESTES = {
     await p.click('[data-aba="perfil"]'); await esperarTexto(p, 'Matrícula');
     await p.click('#botaoRelato'); await p.waitForSelector('#relatoTexto');
     afirmar((await texto(p, '#codigo')) === 'APP-10', 'o código da tela do relato');
-    afirmar(await p.isDisabled('[data-acao="enviarRelato"]'), 'sem texto, o envio devia estar apagado');
+    afirmar(!(await p.isDisabled('[data-acao="enviarRelato"]')), 'com a foto da tela, o envio devia estar aceso mesmo sem texto');
+    // sem texto, o primeiro Enviar pergunta e não manda nada; "Escrever antes" volta ao formulário
+    await p.click('[data-acao="enviarRelato"]');
+    await esperarTexto(p, 'Enviar só com a imagem da tela?');
+    afirmar(!x.L.pedidos.some(function (q) { return q.acao === 'enviarRelato'; }), 'a pergunta não pode mandar nada');
+    await p.click('[data-acao="relatoEscrever"]');
+    await p.waitForSelector('[data-acao="enviarRelato"]');
+    // sem a foto da tela e sem print, volta a valer a frase mínima
+    await p.evaluate(function () { window.retratoGuardado = E.relato.retrato; E.relato.retrato = null; desenhar(); });
+    afirmar(await p.isDisabled('[data-acao="enviarRelato"]'), 'sem texto e sem imagem, o envio devia estar apagado');
+    await p.evaluate(function () { E.relato.retrato = window.retratoGuardado; desenhar(); });
     afirmar((await p.getAttribute('[data-tipo="ERRO"]', 'aria-pressed')) === 'true' && (await p.getAttribute('[data-tipo="SUGESTAO"]', 'aria-pressed')) === 'false',
       '"Deu erro" devia nascer marcado');
     await p.fill('#relatoTexto', 'curto');
-    afirmar(await p.isDisabled('[data-acao="enviarRelato"]'), 'com menos de uma frase, o envio devia continuar apagado');
+    afirmar(!(await p.isDisabled('[data-acao="enviarRelato"]')), 'com a imagem, texto curto não apaga o envio');
     await p.fill('#relatoTexto', 'O cartão da Segurança não abriu.');
     afirmar(!(await p.isDisabled('[data-acao="enviarRelato"]')), 'com uma frase, o envio devia acender');
     var escolha = p.waitForEvent('filechooser');
@@ -3501,6 +3511,89 @@ var TESTES = {
     afirmar(/Com a área para decidir/.test(rotulo) && !/Fechada com vale/.test(rotulo), 'rótulo: ' + rotulo);
     await a.ctx.close();
   },
+  T140_o_voltar_do_celular_na_tela_de_dentro_vai_ao_inicio: async function () {
+    var x = loginComAna(), a = await abrir(x.L), p = a.page;
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
+    for (var aba of ['avisos', 'perfil']) await p.click('[data-aba="' + aba + '"] >> visible=true');
+    await p.evaluate(function () { history.back(); });
+    await p.waitForFunction(function () { return E.tela === 'inicio'; }, null, { timeout: 5000 });
+    afirmar(p.url().indexOf(base) === 0, 'o voltar saiu do App: ' + p.url());
+    await a.ctx.close();
+  },
+  T141_o_cabecalho_com_o_relato_cabe_em_360_e_375: async function () {
+    for (var w of [360, 375]) {
+      var x = loginComAna(), a = await abrir(x.L, { largura: w }), p = a.page;
+      await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
+      var d = await p.evaluate(function () {
+        document.getElementById('botaoRelato').classList.remove('oculto');   // com o login de verdade o "!" aparece
+        return { sw: document.documentElement.scrollWidth, fim: document.getElementById('sinal').getBoundingClientRect().right };
+      });
+      afirmar(d.sw <= w && d.fim <= w, 'em ' + w + ' o cabeçalho passa: página ' + d.sw + ', "Com sinal" até ' + Math.round(d.fim));
+      await a.ctx.close();
+    }
+  },
+  /* O voltar do celular no meio de um preenchimento (25/12/2026): pergunta antes de sair, duas vezes seguidas não sai,
+     e o que foi preenchido volta ao abrir de novo, inclusive pelo atalho Segurança do Início. */
+  T142_voltar_no_meio_da_inspecao_pergunta_e_nada_se_perde: async function () {
+    var a = await sqpAbrir(), p = a.page;
+    var noSqp = function () { return p.evaluate(function () { return location.pathname.indexOf('/blocos/seguranca/') >= 0 && S.tela === 'sqp' ? S.form.equipe : ''; }); };
+    var segurancaDoInicio = async function () {
+      await p.waitForURL(/index\.html$/); await esperarTexto(p, 'Acesso rápido'); await p.click('#atalhos [data-atalho="inicio"]');
+      await sqpEsperar(p, 'o bloco reabrir', function () { return typeof S !== 'undefined' && !!S.pacote && S.sessaoOk; });
+    };
+    await p.goto(base + '/index.html'); await segurancaDoInicio();
+    await p.click('[data-acao="abrir"][data-tela="sqp"]');
+    await p.fill('[data-campo="equipe"]', 'EQ-TESTE'); await p.fill('[data-campo="local"]', 'Rua de teste'); await p.waitForTimeout(600);
+    await p.goBack(); await p.waitForSelector('#casca-sair');
+    await p.goBack(); await p.waitForTimeout(500);
+    afirmar(await noSqp() === 'EQ-TESTE' && await p.isVisible('#casca-sair'), 'duas voltas seguidas: segue na inspeção, com a pergunta');
+    await p.click('[data-sair="nao"]');
+    afirmar(!(await p.$('#casca-sair')) && await noSqp() === 'EQ-TESTE', 'continuar aqui fecha a pergunta');
+    await p.goBack(); await p.click('[data-sair="sim"]');
+    await segurancaDoInicio();
+    afirmar(await noSqp() === 'EQ-TESTE', 'a inspeção volta pelo atalho Segurança');
+    /* A inspeção inteira, com as fotos, e o sinal caindo antes do voltar. */
+    await sqpPreencher(p, {}); await p.waitForTimeout(700);
+    var retrato = function () { return p.evaluate(function () { return SEG_BANCO.listar('fotos').then(function (l) { return { form: JSON.stringify([S.form.id, S.form.etapa, S.form.equipe, S.form.r, S.form.o, S.form.irr, S.form.fotos]), fotos: l.map(function (x) { return x.id; }).sort().join() }; }); }); };
+    var antes = await retrato();
+    await a.ctx.setOffline(true);
+    await p.goBack(); await p.click('[data-sair="sim"]');
+    await p.waitForURL(/index\.html$/); await esperarTexto(p, 'Acesso rápido'); await p.click('#atalhos [data-atalho="inicio"]');
+    await sqpEsperar(p, 'o rascunho voltar sem sinal', function () { return typeof S !== 'undefined' && S.tela === 'sqp' && !!S.form; });
+    var depois = await retrato();
+    afirmar(antes.fotos && depois.fotos === antes.fotos && depois.form === antes.form, 'respostas e fotos voltam iguais: ' + antes.fotos + ' x ' + depois.fotos);
+  },
+  T143_voltar_no_lancamento_do_financeiro_pergunta_e_sem_nada_preenchido_sai_direto: async function () {
+    var FIN = { modulo: 'FINANCEIRO', nome: 'Prestar contas', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
+    var caixa = { id: 'CX-1', tipo: 'Viagem', mes: '2026-11', aprovado: '100,00', prestado: '0,00', saldo: '100,00', prazo: '', atrasado: false, status: 'A', statusTexto: 'Aberto', podePrestar: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [FIN] }), a = await abrir(x.L, { servidor: S }), p = a.page;
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sf-1', valeAte: Date.now() + 6 * 36e5 };
+      if (c.acao === 'meusCaixas') return { ok: true, itens: [caixa] };
+      if (c.acao === 'caixa') return { ok: true, caixa: caixa, linhas: [], foraDoPrevisto: null };
+      if (c.acao === 'classificacoes') return { ok: true, itens: [{ id: 'CXC001', nome: 'Combustível', grupo: '', dica: '' }] };
+      if (c.acao === 'guardarFoto') return { ok: true, link: 'https://servidor.teste.invalid/financeiro/api/comprovante/abc1', nome: 'foto.jpg' };
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    var lancar = async function () { await p.click('#atalhos [data-atalho="prestar"]'); await p.waitForURL(/\/blocos\/financeiro\//); await esperarTexto(p, 'Nova despesa'); };
+    await lancar();
+    await p.click('[data-campo="valor"]'); await p.goBack(); await p.waitForURL(/index\.html$/);
+    await lancar();
+    await p.fill('[data-campo="valor"]', '10,00'); await p.fill('[data-campo="fornecedor"]', 'Posto Teste');
+    await p.evaluate(function () {
+      var c = document.createElement('canvas'); c.width = 20; c.height = 20; c.getContext('2d').fillRect(0, 0, 20, 20);
+      return new Promise(function (ok) { c.toBlob(function (b) { tirarFoto(new File([b], 'f.jpg', { type: 'image/jpeg' })); ok(); }, 'image/jpeg'); });
+    });
+    await p.waitForFunction(function () { return F.fotos.length === 1 && !!F.fotos[0].link; });
+    await p.goBack(); await p.waitForSelector('#casca-sair');
+    await p.goBack(); await p.waitForTimeout(500);
+    afirmar(await p.isVisible('#casca-sair') && /blocos\/financeiro/.test(p.url()), 'duas voltas seguidas: segue no lançamento');
+    await p.click('[data-sair="sim"]'); await p.waitForURL(/index\.html$/);
+    await lancar();
+    afirmar(await p.inputValue('[data-campo="fornecedor"]') === 'Posto Teste' && await p.inputValue('[data-campo="valor"]') === '10,00', 'o lançamento volta ao abrir de novo');
+    afirmar(await p.evaluate(function () { return F.fotos.length === 1 && /abc1$/.test(F.fotos[0].link); }), 'a foto do comprovante volta junto');
+  },
   T96_seguranca_a_foto_pronta_nao_tira_o_cursor: async function () {
     var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
     var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;
@@ -4250,6 +4343,133 @@ TESTES.T134_localizacao_pergunta_antes_de_enviar_e_erro_desliga = async function
   afirmar((await p.evaluate('cascaUsoLigado()')) === false, 'com erro do servidor continuou ligada');
   await a.ctx.close();
 };
+
+/* Veículo retido (231): aviso ao abrir, atalho, lista, caso e as duas escolhas. Placas e nomes inventados. */
+TESTES.T144_veiculo_retido_avisa_libera_e_mantem = async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page, decisoes = [];
+    var itens = [
+      { id: 'r1', placa: 'ABC1D23', base: 'Base Exemplo', itens: 'Pneu dianteiro sem condição de uso', retidaEm: '2026-12-23T11:40:00.000Z', quem: 'Pessoa Inventada', rodouRetida: { fonte: 'PORTARIA', em: '2026-12-24' }, temFoto: true },
+      { id: 'r2', placa: 'XYZ4E56', base: 'Base Exemplo', itens: 'Freio de estacionamento sem segurar', retidaEm: '2026-12-24T10:55:00.000Z', quem: '', rodouRetida: null, temFoto: false }];
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sg-ana', valeAte: new Date(Date.now() + 864e5).toISOString(), perfil: 'INSPETOR' };
+      if (c.acao === 'retidos') return { ok: true, rodouConferido: true, itens: itens };
+      if (c.acao === 'fotoRetido') return { ok: true, tipo: 'image/png', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' };
+      if (c.acao === 'liberarRetido' || c.acao === 'manterRetido') {
+        decisoes.push({ acao: c.acao, id: c.idRetencao, motivo: c.motivo, ciencia: c.ciencia, sessao: c.sessao });
+        // Como o servidor da Segurança: o liberado sai da lista, o mantido continua nela.
+        if (c.acao === 'liberarRetido') itens = itens.filter(function (i) { return i.id !== c.idRetencao; });
+        else itens = itens.map(function (i) { return i.id === c.idRetencao ? Object.assign({}, i, { mantido: { quem: 'Outra Pessoa Inventada', em: '2026-12-25T12:10:00.000Z' } }) : i; });
+        return { ok: true };
+      }
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Você tem 2 veículos retidos', '#janelaRetidos');
+    await p.click('[data-acao="retidosAgoraNao"]');
+    afirmar((await p.$('#janelaRetidos')) === null, 'o "Agora não" fecha a janela');
+    afirmar((await p.textContent('#atalhoRetidos')).indexOf('2') === 0, 'o atalho traz o número');
+    await p.click('[data-aba="avisos"]'); await esperarTexto(p, 'Precisa de você');
+    afirmar((await p.$('#janelaRetidos')) === null, 'a janela não volta na mesma abertura');
+    await p.click('#retidosNosAvisos'); await esperarTexto(p, 'Veículos retidos (2)'); await esperarTexto(p, 'Rodou retido em 24/12 (portaria).');
+    await p.click('[data-acao="verRetido"][data-id="r1"]'); await p.waitForSelector('#retidoFoto');
+    await p.click('[data-acao="liberarRetido"]'); await esperarTexto(p, 'Marque a declaração');
+    await p.check('#retidoCiencia'); await p.fill('#retidoMotivo', 'curto');
+    await p.click('[data-acao="liberarRetido"]'); await esperarTexto(p, 'Escreva o motivo');
+    afirmar(decisoes.length === 0, 'sem declaração e motivo nada sai');
+    afirmar(await p.isChecked('#retidoCiencia') && (await p.inputValue('#retidoMotivo')) === 'curto', 'o erro não apaga o que foi marcado e escrito');
+    await p.fill('#retidoMotivo', 'Pneu trocado na oficina da base.');
+    await p.click('[data-acao="liberarRetido"]'); await esperarTexto(p, 'Veículo ABC1D23 liberado.'); await esperarTexto(p, 'Veículos retidos (1)');
+    await p.click('[data-acao="verRetido"][data-id="r2"]');
+    await p.fill('#retidoMotivo', 'Aguardando a peça do freio chegar.');
+    await p.click('[data-acao="manterRetido"]'); await esperarTexto(p, 'continua retido'); await esperarTexto(p, 'Veículos retidos (1)');
+    // Quem manteve e quando, na lista e no caso (campo "mantido" do servidor).
+    await esperarTexto(p, 'Mantido retido por Outra Pessoa Inventada em 25/12');
+    await p.click('[data-acao="verRetido"][data-id="r2"]'); await esperarTexto(p, 'Mantido retido por Outra Pessoa Inventada em 25/12'); await p.goBack(); await esperarTexto(p, 'Veículos retidos (1)');
+    afirmar(decisoes.length === 2 && decisoes[0].acao === 'liberarRetido' && decisoes[0].id === 'r1' && decisoes[0].ciencia === true && decisoes[0].sessao === 'sg-ana', 'a liberação leva a declaração e a sessão: ' + JSON.stringify(decisoes));
+    afirmar(decisoes[1].acao === 'manterRetido' && decisoes[1].id === 'r2' && decisoes[1].motivo.indexOf('peça') >= 0, 'o manter também é gravado, com o motivo');
+    await p.click('[data-acao="verRetido"][data-id="r2"]'); await p.goBack(); await esperarTexto(p, 'Veículos retidos (1)');
+    await p.goBack(); await esperarTexto(p, 'Acesso rápido');
+  };
+
+  /* A lista pedida antes da decisão pode chegar depois dela (sinal fraco): não pode trazer de volta o veículo já liberado. */
+TESTES.T145_veiculo_retido_lista_atrasada_nao_volta_com_o_liberado = async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page;
+    var itens = [{ id: 'r1', placa: 'ABC1D23', base: 'Base Exemplo', itens: 'Pneu sem condição de uso', retidaEm: '2026-12-23T11:40:00.000Z', quem: '', rodouRetida: null, temFoto: false }];
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sg-ana', valeAte: new Date(Date.now() + 864e5).toISOString(), perfil: 'INSPETOR' };
+      if (c.acao === 'retidos') return { ok: true, rodouConferido: true, itens: itens };
+      if (c.acao === 'liberarRetido') { itens = []; return { ok: true }; }
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Você tem 1 veículo retido', '#janelaRetidos');
+    S.demora = 3000; // a busca que a lista faz ao abrir fica no caminho
+    await p.click('#janelaRetidos [data-acao="verRetidos"]'); await esperarTexto(p, 'Veículos retidos (1)');
+    await p.waitForTimeout(500); S.demora = 0;
+    await p.click('[data-acao="verRetido"][data-id="r1"]');
+    await p.check('#retidoCiencia'); await p.fill('#retidoMotivo', 'Pneu trocado na oficina da base.');
+    await p.click('[data-acao="liberarRetido"]'); await esperarTexto(p, 'Veículo ABC1D23 liberado.');
+    await p.waitForTimeout(3500);
+    afirmar((await p.textContent('#corpo')).indexOf('Veículos retidos (0)') >= 0, 'o liberado não volta: ' + (await p.textContent('#corpo')));
+  };
+
+  /* Chave desligada no servidor: nada de janela, atalho nem título novo. E o colaborador sem a Frota nem pergunta. */
+TESTES.T146_veiculo_retido_com_a_chave_desligada_nao_aparece = async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page, perguntas = 0;
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sg-ana', valeAte: new Date(Date.now() + 864e5).toISOString(), perfil: 'INSPETOR' };
+      if (c.acao === 'retidos') { perguntas++; return { ok: false, recusa: true, erro: 'A liberação de veículo pelo App ainda não está ligada.' }; }
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    await p.waitForTimeout(800);
+    afirmar(perguntas === 1, 'perguntou uma vez: ' + perguntas);
+    afirmar((await p.$('#janelaRetidos')) === null && (await p.$('#atalhoRetidos')) === null, 'chave desligada não aparece');
+    await p.click('[data-aba="avisos"]'); await p.waitForTimeout(500);
+    afirmar((await p.textContent('#corpo')).indexOf('Precisa de você') < 0, 'sem seção nova nos avisos');
+    var S2 = novoServidor(), y = loginComAna({ modulos: [Object.assign({}, SEG, { perfil: 'COLABORADOR' })] }), b = await abrir(y.L, { servidor: S2 }), outras = 0;
+    S2.responder = function (c) { if (c.acao === 'retidos') outras++; return { ok: true }; };
+    await entrarCpf(b.page, formatado(y.cpf), 'senha-da-ana'); await esperarTexto(b.page, 'Acesso rápido'); await b.page.waitForTimeout(800);
+    afirmar(outras === 0, 'o colaborador não pergunta pelos retidos');
+  };
+
+/* Carta 2627, leve 1: o voltar do celular no meio do relato não joga o texto fora. */
+TESTES.T147_voltar_no_relato_nao_perde_o_texto = async function () {
+    var x = loginComAna(), a = await abrir(x.L), p = a.page;
+    x.L.relatoLigado = true;
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await p.waitForFunction(function () { return E.tela === 'inicio'; });
+    await p.evaluate(function () { abrirRelato('inicio', {}); });
+    await p.fill('#relatoTexto', 'A tela travou ao salvar.'); await p.click('[data-tipo="SUGESTAO"]');
+    await p.goBack(); await p.waitForFunction(function () { return E.tela === 'inicio'; });
+    await p.evaluate(function () { abrirRelato('inicio', {}); });
+    afirmar(await p.inputValue('#relatoTexto') === 'A tela travou ao salvar.', 'o texto volta');
+    afirmar(await p.getAttribute('[data-tipo="SUGESTAO"]', 'aria-pressed') === 'true', 'o tipo escolhido volta');
+    // Quem sai e outra pessoa entra não herda o texto.
+    await p.evaluate(function () { sair(); });
+    afirmar(await p.evaluate(function () { return !E.relatoGuardado; }), 'ao sair o rascunho some');
+  };
+
+  /* Carta 2627, leve 2: escolha de lista, tipo marcado e foto também são preenchimento. */
+TESTES.T148_voltar_com_so_escolha_ou_foto_pergunta = async function () {
+    var POR = { modulo: 'FROTA', nome: 'Frota', url: SERVIDOR_EXEMPLO, perfil: 'VIGIA', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [POR] }), a = await abrir(x.L, { servidor: S }), p = a.page;
+    S.responder = function (c) { return c.acao === 'sessaoDoNucleo' ? { ok: true, sessao: 'sp-1', valeAte: Date.now() + 6 * 36e5, matricula: '99901' } : { ok: true, total: 0, placas: [] }; };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+    var casos = {
+      'o tipo marcado': function () { return p.click('[data-tipo="Entrada"]'); },
+      // O selectOption não gera toque "de gente": no celular a pessoa toca na lista antes.
+      'a lista escolhida': async function () { await p.click('h1'); await p.selectOption('[data-campo="combustivel"]', 'Cheio'); },
+      'a foto anexada': async function () {
+        await p.click('h1'); await p.evaluate(function () { var i = document.createElement('img'); i.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='; document.getElementById('corpo').appendChild(i); });
+      } };
+    for (var nome of Object.keys(casos)) {
+      await p.click('#atalhos [data-atalho="movimento"]'); await p.waitForURL(/\/blocos\/portaria\//); await esperarTexto(p, 'Entrada e saída');
+      await casos[nome](); await p.goBack(); await p.waitForTimeout(500);
+      afirmar(!!(await p.$('#casca-sair')), 'pergunta antes de sair: ' + nome);
+      await p.click('[data-sair="sim"]'); await p.waitForURL(/index\.html$/); await esperarTexto(p, 'Acesso rápido');
+    }
+  };
 
 var ESPERANDO = { T19_nenhum_texto_no_vermelho_da_marca: 'o texto vermelho da folha do Núcleo em --vermelho-forte' };
 

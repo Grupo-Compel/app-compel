@@ -1,6 +1,16 @@
 {
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
+    { "titulo": "App 1.36.0 · 29/12/2026", "itens": [
+      "No veículo retido, o App mostra quem marcou para manter retido e quando.",
+      "Quem pode liberar veículo retido passa a ver o aviso no App e decide por lá: liberar ou manter retido. Aparece quando o sistema da Segurança ligar.",
+      "O texto do relato não se perde mais no voltar do celular.",
+      "O voltar do celular também pergunta antes de sair quando você só escolheu uma opção ou tirou uma foto.",
+      "O voltar do celular em Avisos, Agenda e Perfil leva ao Início, sem fechar o App.",
+      "No meio de um preenchimento, o voltar do celular pergunta antes de sair.",
+      "O atalho Segurança não apaga mais a inspeção pela metade.",
+      "No botão \"!\", com a foto da tela ou um print já dá para enviar sem escrever nada; o app pergunta antes.",
+      "Em celular estreito o topo da tela não passa mais da largura." ] },
     {"titulo": "App 1.35.1 · 26/12/2026", "itens": ["Quando o registro de onde o app é usado for ligado, o botão Entendi vai pedir a permissão de localização do celular."]},
     { "titulo": "Segurança 0.9.0 · 26/12/2026", "itens": [
       "Inspeção SQP: foto com a equipe no fim da inspeção, pela câmera, com hora e local. Se não der para tirar, escreva o motivo. Só aparece quando a Segurança ligar." ] },

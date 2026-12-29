@@ -102,6 +102,32 @@ function cascaSessaoNovaNoServidor(b, pessoaGuardada, mat, extra) {
   });
 }
 
+/* O pedido com a sessão da pessoa ao servidor de um bloco (o `postarComSessao` da tela do bloco). Mora aqui fora porque a
+   casca também pede sem o bloco aberto (o veículo retido, 231, 25/12/2026): um caminho só, com a mesma renovação única. */
+function cascaPostarComSessaoEm(b, guardada, mat, corpo, ms) {
+  var pedido = {};
+  Object.keys(corpo).forEach(function (k) { if (k !== 'sessao' && k !== 'token') pedido[k] = corpo[k]; });
+  function comSessao(sessao) {
+    return cascaServidorDe(b).then(function (s) {
+      if (!s.ok) return Object.assign({ ok: false }, s);
+      var c = Object.assign({}, pedido, { sessao: sessao });
+      return cascaPostar(s.url, c, { app: cascaAppDoBloco(b), versao: b.versao, ms: ms }).then(function (r) { return r || { ok: false, erro: 'O sistema não respondeu.' }; }, function (e) {
+        return { ok: false, semRede: !!(e && e.rede && !e.comSinal), servidorFora: !!(e && (e.servidor || (e.rede && e.comSinal))), erro: (e && e.msg) || 'Não consegui falar com o sistema.' };
+      });
+    });
+  }
+  function renovarERepetir() {
+    return cascaSessaoNovaNoServidor(b, guardada, mat, {}).then(function (n) {
+      if (!n || n.ok !== true) return n;
+      return cascaSessaoDoBloco(b.id, mat).then(comSessao);
+    });
+  }
+  return cascaSessaoDoBloco(b.id, mat).then(function (sessao) {
+    if (!sessao) return renovarERepetir();
+    return comSessao(sessao).then(function (r) { return r && r.sessaoExpirada ? renovarERepetir() : r; });
+  }).then(cascaSemSegredos);
+}
+
 /* Renovar a sessão de uma pessoa num bloco SEM a tela do bloco aberta (1/12/2026, virada da Segurança): a fila que o servidor
    novo recusa por `sessaoExpirada` pede a sessão nova pela sessão do App, que está guardada no celular (a de 30 dias, que
    vale para pedir token). Só roda onde a casca está carregada (a tela do app); o segundo plano (sw.js) não tem este arquivo
@@ -617,6 +643,49 @@ function cascaDesenharBarra() {
   if (aberta && !cx) { cx = document.createElement('div'); cx.id = 'casca-ajuda'; cx.className = 'aviso info'; cx.style.margin = '12px 12px 0'; el.parentNode.insertBefore(cx, el.nextSibling); }
   if (cx) { if (aberta) cx.textContent = cascaBarra.ajuda; else cx.parentNode.removeChild(cx); }
 }
+/* O VOLTAR DO CELULAR NO MEIO DE UM PREENCHIMENTO (25/12/2026): o primeiro toque na tela do bloco cria um degrau no
+   histórico; o voltar cai nele, e com algo preenchido a casca pergunta antes de sair. O degrau é reposto a cada volta,
+   então apertar duas vezes não fecha o App. Sem nada preenchido, sai no mesmo toque, como antes. Só a Segurança guarda
+   o rascunho também com o App fechado; nos outros a pergunta não promete isso. */
+function cascaVigiarSaida(id) {
+  var mexeu = false, saindo = false, caixa = null;
+  function preenchido() {
+    var c = document.getElementById('corpo');
+    if (!c || !c.querySelector('input:not([type=file]):not([type=hidden]),textarea,[data-acao^="salvar"],[data-acao="etapaSeguir"]')) return false;
+    // Da segunda etapa em diante (a revisão não tem campo nenhum) já há coisa preenchida.
+    if (c.querySelector('[data-acao="etapaVoltar"],input[type=checkbox]:checked,input[type=radio]:checked,.chip.ativo,[aria-pressed="true"]')) return true;
+    // Lista escolhida e foto anexada também (carta 2627): só a lista que começa vazia, para a que já vem marcada não contar.
+    if (c.querySelector('img[src^="data:"],img[src^="blob:"]') || [].some.call(c.querySelectorAll('button'), function (b) { return b.textContent.indexOf('Foto tirada') >= 0; })) return true;
+    if ([].some.call(c.querySelectorAll('select'), function (s) { return s.options.length && s.options[0].value === '' && s.value !== ''; })) return true;
+    return [].some.call(c.querySelectorAll('input:not([type=file]):not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=date]):not([type=time]),textarea'), function (e) { return e.value.trim() !== ''; });
+  }
+  function degrau() { try { if (!(history.state && history.state.saida)) history.pushState({ saida: true }, ''); } catch (e) { /* vigia: sem histórico, o voltar sai direto, como antes */ } }
+  function tocou(ev) { if (ev.isTrusted && ev.target.closest && ev.target.closest('#corpo')) { mexeu = true; degrau(); } }
+  document.addEventListener('click', tocou, true);
+  document.addEventListener('input', tocou, true);
+  function fechar() { if (caixa) caixa.parentNode.removeChild(caixa); caixa = null; }
+  function perguntar() {
+    if (caixa) return;
+    caixa = document.createElement('div'); caixa.id = 'casca-sair';
+    caixa.setAttribute('role', 'alertdialog'); caixa.setAttribute('aria-modal', 'true');
+    caixa.style.cssText = 'position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.55)';
+    caixa.innerHTML = '<div class="cartao" style="max-width:360px;width:100%;margin:0"><p style="margin:0 0 8px"><b>Sair sem enviar?</b></p><p style="margin:0 0 12px"></p>' +
+      '<button type="button" class="btn" data-sair="nao">Continuar aqui</button><button type="button" class="btn fantasma" data-sair="sim" style="margin-top:8px">Sair</button></div>';
+    caixa.querySelectorAll('p')[1].textContent = id === 'seguranca' ? 'O que você já preencheu fica guardado neste celular.' : 'O que você preencheu e não enviou pode se perder.';
+    caixa.addEventListener('click', function (ev) {
+      var q = ev.target.getAttribute('data-sair'); if (!q) return;
+      fechar(); if (q === 'sim') { saindo = true; history.go(-2); }
+    });
+    document.body.appendChild(caixa);
+  }
+  window.addEventListener('popstate', function () {
+    if (saindo || (history.state && history.state.saida)) return;
+    if (mexeu && preenchido()) { degrau(); return perguntar(); }
+    saindo = true; history.back();
+  });
+  // A volta pela memória do navegador traz a página como estava: a vigia recomeça.
+  window.addEventListener('pageshow', function (ev) { if (ev.persisted) { saindo = false; fechar(); } });
+}
   function exigir() { if (!estado.pessoa) throw new Error('Casca.iniciar ainda não terminou'); }
   // O que a tela do bloco recebe de volta de um servidor: nunca a sessão nem o token, que ficam com a casca.
   function semSegredos(r) { var c = Object.assign({}, r || {}); delete c.sessao; delete c.token; return c; }
@@ -637,6 +706,7 @@ function cascaDesenharBarra() {
         estado.guardada = p; estado.pessoa = cascaPessoaParaBloco(p);
         cascaLer('relatoLigado').then(function (v) { cascaBarra.relato = v === true; cascaDesenharBarra(); }, function () { });
         cascaDesenharBarra();
+        cascaVigiarSaida(id);
         var c = cascaContextoDaPagina(); estado.de = c.de;
         // A tela do bloco é onde a equipe passa o dia: o sinal que volta com ela aberta manda o que espera, sem depender
         // do Android acordar o app (no iPhone, ele não acorda).
@@ -718,32 +788,12 @@ function cascaDesenharBarra() {
        chega sem a sessão, e o erro de rede volta como { ok:false, semRede | servidorFora }, nunca como exceção. */
     postarComSessao: function (corpo, ms) {
       exigir();
-      var b = estado.bloco, mat = cascaMatricula(estado.pessoa.matricula), api = this;
+      var b = estado.bloco, mat = cascaMatricula(estado.pessoa.matricula);
       if (!appDoBloco(b)) return Promise.resolve({ ok: false, erro: 'Este bloco não tem servidor.' });
       if (!corpo || typeof corpo !== 'object') return Promise.resolve({ ok: false, erro: 'O pedido é um objeto.' });
       if (!mat) return Promise.resolve({ ok: false, semMatricula: true, erro: 'O seu cadastro não tem matrícula, e este sistema precisa dela. Avise a administração.' });
       if (navigator.onLine === false) return Promise.resolve({ ok: false, semSinal: true, erro: 'Sem sinal: esta conversa precisa de sinal.' });
-      var pedido = {};
-      Object.keys(corpo).forEach(function (k) { if (k !== 'sessao' && k !== 'token') pedido[k] = corpo[k]; });
-      function comSessao(sessao) {
-        return cascaServidorDe(b).then(function (s) {
-          if (!s.ok) return Object.assign({ ok: false }, s);
-          var c = Object.assign({}, pedido, { sessao: sessao });
-          return cascaPostar(s.url, c, { app: appDoBloco(b), versao: b.versao, ms: ms }).then(function (r) { return r || { ok: false, erro: 'O sistema não respondeu.' }; }, function (e) {
-            return { ok: false, semRede: !!(e && e.rede && !e.comSinal), servidorFora: !!(e && (e.servidor || (e.rede && e.comSinal))), erro: (e && e.msg) || 'Não consegui falar com o sistema.' };
-          });
-        });
-      }
-      function renovarERepetir() {
-        return api.sessaoNova({}).then(function (n) {
-          if (!n || n.ok !== true) return n;
-          return cascaSessaoDoBloco(b.id, mat).then(comSessao);
-        });
-      }
-      return cascaSessaoDoBloco(b.id, mat).then(function (sessao) {
-        if (!sessao) return renovarERepetir();
-        return comSessao(sessao).then(function (r) { return r && r.sessaoExpirada ? renovarERepetir() : r; });
-      }).then(semSegredos);
+      return cascaPostarComSessaoEm(b, estado.guardada, mat, corpo, ms);
     },
     /* O número e a linha de baixo de cada cartão do Acesso rápido (casca 1.22.0; desenho das telas da Segurança §2 e §11,
        decidido pelo Dalton em 12/11/2026): { inicio: { linha: '1 de 3 hoje', progresso: 0.33 }, irregularidades: { numero: 7,
