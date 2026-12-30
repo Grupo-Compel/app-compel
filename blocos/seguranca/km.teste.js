@@ -20,4 +20,19 @@ afirmar(falta({ km: '269.154' }) === '' && falta({ km: '', semKm: 'sim' }) === '
 afirmar(/faltaOKm\(f\) && falta\(faltaOKm\(f\)\)\) return;\n\s*if \(a === 'salvarVeicular'\)/.test(fonte), 'o Salvar confere o km antes de gravar');
 afirmar(/km: f\.semKm \? '' : kmDoCampo\(f\.km\)/.test(fonte), 'painel que não mostra sobe vazio, não zero');
 afirmar(!/km: *u\.km|f\.km *= *u/.test(fonte), 'o campo não é preenchido sozinho');
+/* Quem vê o carro sem a função mandar, e os campos do formulário antigo (30/12/2026). */
+var c2 = { S: { pacote: { exigencias: { veicular: false } } }, TITULOS: { veicular: 'Checklist veicular' }, h: String, feito: null,
+  feitoHoje: function () { return c2.feito; }, hora: function () { return '07:00'; }, tile: function (t, n, sub) { return t + '|' + n + '|' + sub; } };
+vm.createContext(c2);
+vm.runInContext(['cartaoDoCarro', 'obsEFotoDoCarro'].map(funcao).join('\n'), c2);
+function cartao() { return c2.cartaoDoCarro ? c2.cartaoDoCarro('1') : ''; }
+afirmar(cartao().indexOf('Vou dirigir hoje') >= 0, 'sem função e sem histórico: "Vou dirigir hoje"');
+c2.S.pacote.veicularNaTela = true;
+afirmar(cartao() === 'veicular|Checklist veicular|quando for dirigir', 'quem dirigiu ou tem carro no nome vê o cartão');
+c2.S.pacote.exigencias.veicular = true;
+afirmar(cartao() === '', 'quem a função manda não ganha cartão repetido');
+var campos = c2.obsEFotoDoCarro ? c2.obsEFotoDoCarro({ observacao: 'pneu gasto' }) : '';
+afirmar(/data-campo="observacao"[^>]*>pneu gasto</.test(campos) && /data-c="fotoGeral"/.test(campos), 'observação e foto do veículo na tela');
+afirmar(/obs: String\(f\.observacao \|\| ''\)\.trim\(\), foto: f\.fotoGeral/.test(fonte), 'os dois sobem com o checklist');
+afirmar(!/devidosHoje[\s\S]{0,400}veicularNaTela/.test(funcao('devidosHoje')), 'quem só vê não é cobrado');
 process.exit(falhas ? 1 : 0);

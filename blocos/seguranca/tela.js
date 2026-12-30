@@ -110,7 +110,7 @@ function atalhosDestaPessoa() {
   var e = S.pacote.exigencias || { epi: true, luvas: 'NAO', veicular: false }, l = ['inicio', 'relato', 'incidente'];
   if (e.epi) l.push('epi');
   if (e.luvas === 'DIARIO' || e.luvas === 'SEMANAL') l.push('luvas');
-  if (e.veicular) l.push('veicular');
+  if (e.veicular || S.pacote.veicularNaTela) l.push('veicular');
   if (ehDe(INSPECIONA)) l.push('inspecoes', 'sqp', 'blitz', 'irregularidades', 'relatos');
   if (ehDe(INSPECIONA.concat(['ENCARREGADO']))) l.push('dds');
   return l;
@@ -374,8 +374,16 @@ function telaInicio() {
   html += '<div class="cartao seg-meta">' + anel(feitos, dev.length) + '<div><b>Hoje</b><br><span class="seg-sub">' + feitos + ' de ' + dev.length + ' checklists da sua função</span></div></div>';
   html += '<div class="seg-tiles">';
   dev.forEach(function (t) { var f = feitoHoje(t, eu.matricula); html += tile(t, TITULOS[t], f ? 'feito às ' + hora(f.carimbo.feitoEm) + (f.retido ? ' · RETIDO' : '') : 'falta fazer', { epi: '⛑', luvas: '✋', veicular: '🚚' }[t], f ? (f.retido ? 'ruim' : 'ok') : 'pend'); });
-  html += tile('meus', 'Meus dados', 'o que você fez no mês', '☺') + '</div>';
+  html += cartaoDoCarro(eu.matricula) + tile('meus', 'Meus dados', 'o que você fez no mês', '☺') + '</div>';
   return html;
+}
+/* O CARRO DE QUEM A FUNÇÃO NÃO MANDA (decisão de 30/12/2026): quem fez checklist nos últimos 60 dias ou está com veículo
+   no nome vê o cartão; os demais têm "Vou dirigir hoje". Não entra em devidosHoje: só a função cobra. */
+function cartaoDoCarro(matricula) {
+  if (!S.pacote || (S.pacote.exigencias || {}).veicular) return '';
+  var f = feitoHoje('veicular', matricula);
+  if (S.pacote.veicularNaTela || f) return tile('veicular', TITULOS.veicular, f ? 'feito às ' + hora(f.carimbo.feitoEm) + (f.retido ? ' · RETIDO' : '') : 'quando for dirigir', '🚚');
+  return tile('veicular', 'Vou dirigir hoje', 'fazer o checklist do carro', '🚚');
 }
 /* A escolha SQP ou Blitz, aberta pelo cartão "Inspeções" do Início do app (bloco 0.7.2; desenho do App §2, item 4). */
 function telaInspecoes() {
@@ -611,6 +619,11 @@ function campoDoKm(f) {
     '<div id="segAvisoKm">' + (f.semKm ? '' : avisoDoKm(f, true)) + '</div><div class="seg-chips"><button type="button" class="chip' + (f.semKm ? ' ativo' : '') + '" aria-pressed="' + !!f.semKm + '" data-acao="campo" data-c="semKm" data-v="' + (f.semKm ? '' : 'sim') + '">O painel não mostra o km</button></div>';
 }
 function faltaOKm(f) { return f.semKm || Number(kmDoCampo(f.km)) > 0 ? '' : 'Digite o km do painel ou marque "O painel não mostra o km".'; }
+/* Os dois campos do formulário antigo que o campo usa (30/12/2026): observação em 70% e foto em 68% das respostas do ano. */
+function obsEFotoDoCarro(f) {
+  return '<div class="cartao"><div class="campo"><label>Observação (se houver)</label><textarea data-campo="observacao" maxlength="500" rows="2">' + h(f.observacao || '') + '</textarea></div>' +
+    '<button type="button" class="btn secundario auto" data-acao="fotoCampo" data-c="fotoGeral">' + (f.fotoGeral ? 'Foto do veículo ✓' : 'Foto do veículo') + '</button></div>';
+}
 function telaVeicular() {
   var f = S.form = S.form || { id: novoId('vei'), tipo: 'veicular', placa: (S.contexto && S.contexto.placa) || '', tipoV: '', km: '', estados: {}, fotos: {}, obs: {} };
   var tipos = S.pacote ? Object.keys(S.pacote.veiculos) : [], crit = (S.pacote ? S.pacote.criticosVeiculo : []).map(normalizar);
@@ -641,6 +654,7 @@ function telaVeicular() {
      que está tudo certo só porque o celular ainda não falou com o servidor. */
   if (retidos.length && S.pacote.retencaoLigada) html = '<div class="aviso erro"><div><b>Veículo retido.</b> Item crítico reprovado: ' + h(retidos.join(', ')) + '. A equipe não sai com este veículo até um superior (supervisor, coordenador ou gerente) liberar no sistema. A supervisão é avisada quando isto subir.</div></div>' + html;
   var faltam = itens.filter(function (it) { return !f.estados[it]; }).length, semFoto = itens.filter(function (it) { return f.estados[it] === 'reprovado' && !f.fotos[it]; }).length;
+  html += obsEFotoDoCarro(f);
   return html + rostoSePreciso(f) + '<button type="button" class="btn" data-acao="salvarVeicular"' + (faltam || semFoto || (S.alvo && !f.rosto) ? ' disabled' : '') + '>Salvar checklist</button>' +
     (faltam ? '<p class="seg-sub">Faltam ' + faltam + ' item(ns).</p>' : semFoto ? '<p class="seg-sub">Item reprovado precisa de foto.</p>' : '');
 }
@@ -1700,7 +1714,7 @@ document.addEventListener('click', function (ev) {
   if (a === 'salvarVeicular' && !String(f.placa).trim() && falta('Digite a placa do veículo.')) return;
   if (a === 'salvarVeicular' && placaForaDaFrota(f.placa) && falta(avisoDePlacaFora(f.placa))) return;
   if (a === 'salvarVeicular' && faltaOKm(f) && falta(faltaOKm(f))) return;
-  if (a === 'salvarVeicular') { var reg = { id: f.id, tipo: 'veicular', fotoRosto: f.rosto, veiculo: { placa: f.placa, tipo: f.tipoV, km: f.semKm ? '' : kmDoCampo(f.km) }, retido: !!(f._retidos.length && S.pacote.retencaoLigada),
+  if (a === 'salvarVeicular') { var reg = { id: f.id, tipo: 'veicular', fotoRosto: f.rosto, veiculo: { placa: f.placa, tipo: f.tipoV, km: f.semKm ? '' : kmDoCampo(f.km), obs: String(f.observacao || '').trim(), foto: f.fotoGeral || '' }, retido: !!(f._retidos.length && S.pacote.retencaoLigada),
     itens: f._itens.map(function (it) { return { item: it.replace(/^Lataria /, 'Lataria '), estado: f.estados[it], obs: f.obs[it] || '', foto: f.fotos[it] || '' }; }) };
     return concluir(reg, reg.retido ? 'VEÍCULO RETIDO: não saia com ele até um superior liberar.' : 'Checklist veicular salvo.'); }
   if (a === 'salvarSqp' && placaForaDaFrota(f.placa) && falta(avisoDePlacaFora(f.placa))) return;
