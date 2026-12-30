@@ -1,9 +1,10 @@
 {
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
-    { "titulo": "Segurança 0.10.0 · 31/12/2026", "itens": [
+    { "titulo": "Segurança 0.10.0 · 30/12/2026", "itens": [
       "O checklist do carro aparece para todos: quem dirige vê o cartão do carro; os demais usam \"Vou dirigir hoje\".",
       "No checklist do carro, o km do painel e a foto do veículo passaram a ser obrigatórios. Se não der, marque \"O painel não mostra o km\" ou \"Não consigo tirar foto agora\" e diga o motivo.",
+      "Embaixo do campo do km aparece o último km que a Frota registrou daquele carro, quando houver.",
       "Na Blitz, informar a equipe (o prefixo) passou a ser obrigatório." ] },
     { "titulo": "App 1.37.0 · 29/12/2026", "itens": [
       "No primeiro acesso, o app pode perguntar se o e-mail da sua ficha está certo. Se não estiver, você informa o novo ali mesmo." ] },
