@@ -11,6 +11,13 @@ function linha(placa) { return caixa.ultimoKmDaPlaca ? caixa.ultimoKmDaPlaca({ p
 afirmar(linha('abc-1d23') === '<p class="seg-sub">Último km da Frota: 269.154 em 28/12</p>', 'placa conhecida: km com ponto e dia');
 afirmar(linha('XYZ9A88') === '<p class="seg-sub">Último km da Frota: 900</p>', 'sem dia, só o km');
 afirmar(linha('QQQ0000') === '' && linha('') === '', 'sem placa conhecida, nada aparece');
-afirmar(/<\/div>' \+ ultimoKmDaPlaca\(f\)/.test(fonte), 'a tela do veicular mostra a linha embaixo do campo');
+afirmar(/<\/div>' \+ ultimoKmDaPlaca\(f\)/.test(fonte) && /campoDoKm\(f\) \+ '<b>/.test(fonte), 'a tela do veicular mostra a linha embaixo do campo');
+/* O km obrigatório (30/12/2026). */
+vm.runInContext(['kmDoCampo', 'faltaOKm'].map(funcao).join('\n'), caixa);
+function falta(f) { return caixa.faltaOKm ? caixa.faltaOKm(f) : ''; }
+afirmar(falta({ km: '' }) !== '' && falta({ km: '0' }) !== '', 'sem km, ou com zero, falta o km');
+afirmar(falta({ km: '269.154' }) === '' && falta({ km: '', semKm: 'sim' }) === '', 'com o km, ou marcando que o painel não mostra, passa');
+afirmar(/faltaOKm\(f\) && falta\(faltaOKm\(f\)\)\) return;\n\s*if \(a === 'salvarVeicular'\)/.test(fonte), 'o Salvar confere o km antes de gravar');
+afirmar(/km: f\.semKm \? '' : kmDoCampo\(f\.km\)/.test(fonte), 'painel que não mostra sobe vazio, não zero');
 afirmar(!/km: *u\.km|f\.km *= *u/.test(fonte), 'o campo não é preenchido sozinho');
 process.exit(falhas ? 1 : 0);

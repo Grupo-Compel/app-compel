@@ -240,7 +240,7 @@ var AJUDAS = {
   relatos: 'Os relatos de acidente e ocorrência feitos pelo celular nas suas bases. Sem confirmação: ninguém da engenharia de segurança confirmou ainda o que está sendo feito; os mais antigos vêm primeiro. Confirmados: os dos últimos 30 dias, com quem confirmou e a providência. Toque num relato para ler. Só a engenharia de segurança confirma; para os demais, a tela é para acompanhar. Quem se machucou não aparece aqui: isso fica na tela de acidentes do computador.',
   epi: 'Marque cada item: OK, com problema (foto e o que houve) ou faltando. O que estiver com problema ou faltando vira pedido para o almoxarifado. Se você avisou e ninguém corrigiu, isso conta a seu favor numa inspeção — salvo EPI: sem o EPI em condição, exerça o direito de recusa.',
   luvas: 'Adicione cada luva que você testou: o número e a classe. Para cada uma, infle no dispositivo e faça o teste visual contra a luz. Se uma reprovar, só ela sai de uso: tire a foto do defeito e avise o almoxarifado. As outras seguem valendo. As luvas do seu último teste aparecem no alto, é só tocar para testar de novo.',
-  veicular: 'O km é opcional: digite o que o painel mostra. Embaixo do campo aparece o último km que a Frota tem para a placa, só para conferir. Se for menor que o último km que a Frota tem para a placa (descontados 50 km), a tela avisa para você conferir; se estiver certo, pode seguir. Item por item: aprovado ou reprovado. Alguns itens têm também "N/A" (não se aplica a este veículo, como o limpador de para-brisa de um caminhão sem ele). Reprovado pede foto. Se reprovar um item crítico (os marcados com !), o veículo fica RETIDO: a equipe não sai com ele até um superior liberar no sistema.',
+  veicular: 'O km é obrigatório: digite o que o painel mostra. Se o painel não mostra o km, marque "O painel não mostra o km". Embaixo do campo aparece o último km que a Frota tem para a placa, só para conferir. Se for menor que o último km que a Frota tem para a placa (descontados 50 km), a tela avisa para você conferir; se estiver certo, pode seguir. Item por item: aprovado ou reprovado. Alguns itens têm também "N/A" (não se aplica a este veículo, como o limpador de para-brisa de um caminhão sem ele). Reprovado pede foto. Se reprovar um item crítico (os marcados com !), o veículo fica RETIDO: a equipe não sai com ele até um superior liberar no sistema.',
   sqp: 'Siga as etapas com Continuar e Voltar no pé da tela; o número delas aparece no alto. Quando a tela traz todas as perguntas do formulário, responda cada uma: o Continuar diz o que falta. 1) A equipe (a formação do mês dá o encarregado e a matrícula do responsável), o local, a placa (aparecem as que já saíram com o prefixo) e quem conduz, e as pessoas inspecionadas.  Na etapa das irregularidades, escolha o desvio no catálogo, porque o nível vem da Política e não de você; cada uma com foto e os envolvidos, e o sistema cruza com os checklists do dia de cada um. Aqui também aparecem as pendências desta equipe ou pessoa: diga se já foi corrigida ou se ainda existe. Só a Blitz manda para a área decidir. Depois, as fotos da inspeção, opcionais. No fim, quando a tela pedir, tire a foto com a equipe (pela câmera, na hora) ou escreva por que não dá. Revise e envie; "alterar" volta à etapa.',
   blitz: 'Quatro etapas, com Continuar e Voltar no pé da tela. 1) Escolha o que vai inspecionar (pessoa, veículo ou equipe) e diga quem ou qual. 2) Marque item por item, categoria por categoria: não conforme pede o motivo e a foto, e vira irregularidade com prazo de correção. 3) O que ficou em aberto da Blitz anterior: diga se foi resolvido, se continua, ou mande para a área decidir, dizendo de quem é. 4) Revise e envie; "alterar" volta à etapa.',
   dds: 'Escolha a lista do DDS (a que foi impressa com todos da base), fotografe cada página assinada e confira o que ficou em amarelo. Presença só vale com a foto da lista — ela vai junto, como documento. Se o DDS foi feito com a folha antiga (a lista não saiu do sistema), use o botão "Informar no modelo antigo".',
@@ -581,8 +581,8 @@ function kmDoCampo(v) {
 /* O AVISO DE KM MENOR QUE O ÚLTIMO (Dalton, 07/11/2026: "se alguém digita um km menor, na tela, na hora, já fala que está
    errado"). O último km de cada placa vem no pacote (servidor 0.9.10, da aba ULTIMO_KM da Frota); sem o campo, sem a placa
    ou sem km digitado, não avisa nada. A margem de 50 km é da Frota (Frota nº 9, 06/11/2026): o posto e o painel divergem
-   uns quilômetros. Só avisa para baixo: o último km pode ter semanas, e o carro anda. Nunca trava: o km continua opcional
-   (Dalton, 06/11/2026) e o aviso diz "se estiver certo, pode seguir". */
+   uns quilômetros. Só avisa para baixo: o último km pode ter semanas, e o carro anda. Nunca trava: o aviso diz
+   "se estiver certo, pode seguir". */
 var MARGEM_DO_KM = 50;
 function milhar(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
 /* Enquanto se digita, "269154" passa por "2", "26", "269"... e todos são menores que o último: avisar em cada tecla piscaria.
@@ -606,16 +606,21 @@ function atualizarAvisoDoKm(aoSair) {
   var e = document.getElementById('segAvisoKm');
   if (e && S.form) e.innerHTML = avisoDoKm(S.form, aoSair);
 }
+function campoDoKm(f) {
+  return '<div class="campo"><label>Km do hodômetro</label><input data-campo="km" inputmode="decimal" value="' + h(f.semKm ? '' : f.km || '') + '"' + (f.semKm ? ' disabled' : '') + '></div>' + ultimoKmDaPlaca(f) +
+    '<div id="segAvisoKm">' + (f.semKm ? '' : avisoDoKm(f, true)) + '</div><div class="seg-chips"><button type="button" class="chip' + (f.semKm ? ' ativo' : '') + '" aria-pressed="' + !!f.semKm + '" data-acao="campo" data-c="semKm" data-v="' + (f.semKm ? '' : 'sim') + '">O painel não mostra o km</button></div>';
+}
+function faltaOKm(f) { return f.semKm || Number(kmDoCampo(f.km)) > 0 ? '' : 'Digite o km do painel ou marque "O painel não mostra o km".'; }
 function telaVeicular() {
   var f = S.form = S.form || { id: novoId('vei'), tipo: 'veicular', placa: (S.contexto && S.contexto.placa) || '', tipoV: '', km: '', estados: {}, fotos: {}, obs: {} };
   var tipos = S.pacote ? Object.keys(S.pacote.veiculos) : [], crit = (S.pacote ? S.pacote.criticosVeiculo : []).map(normalizar);
-  /* O km é opcional (proposto pelo Frota, carta nº 1 ao Frota, §4; entregue em 26/10/2026): o servidor já tinha a coluna
-     KM. Obrigatório, ele travaria o checklist de quem está com o painel apagado ou sem ver o hodômetro. */
+  /* O km é obrigatório desde 30/12/2026 (decisão do Dalton). Quem está com o painel apagado ou sem hodômetro marca que o
+     painel não mostra, e o km sobe vazio, nunca zero. A conferência é do app: o servidor segue aceitando versão antiga. */
   // O tipo do checklist vem da placa, quando ela está no cadastro da Frota; a pessoa pode trocar.
   var daFrota = placaDaFrota(f.placa);
   if (!f.tipoV && daFrota && daFrota.tipo && S.pacote && S.pacote.veiculos[daFrota.tipo]) f.tipoV = daFrota.tipo;
   var html = listaDePlacas() + '<div class="cartao"><div class="campo"><label>Placa</label><input data-campo="placa" list="segPlacas" value="' + h(f.placa) + '" placeholder="ABC1D23" autocapitalize="characters"></div>' + sobreAPlaca(f.placa) +
-    '<div class="campo"><label>Km do hodômetro (se puder ver)</label><input data-campo="km" inputmode="decimal" value="' + h(f.km || '') + '"></div>' + ultimoKmDaPlaca(f) + '<div id="segAvisoKm">' + avisoDoKm(f, true) + '</div><b>Tipo do veículo</b><div class="seg-chips">' +
+    campoDoKm(f) + '<b>Tipo do veículo</b><div class="seg-chips">' +
     tipos.map(function (t) { return '<button type="button" class="chip' + (f.tipoV === t ? ' ativo' : '') + '" data-acao="campo" data-c="tipoV" data-v="' + h(t) + '">' + h(t) + '</button>'; }).join('') + '</div></div>';
   if (!S.pacote) return html + '<div class="aviso atencao">Os itens de cada tipo de veículo chegam com o pacote. Abra com sinal uma vez.</div>';
   if (!f.tipoV) return html;
@@ -1694,7 +1699,8 @@ document.addEventListener('click', function (ev) {
   }
   if (a === 'salvarVeicular' && !String(f.placa).trim() && falta('Digite a placa do veículo.')) return;
   if (a === 'salvarVeicular' && placaForaDaFrota(f.placa) && falta(avisoDePlacaFora(f.placa))) return;
-  if (a === 'salvarVeicular') { var reg = { id: f.id, tipo: 'veicular', fotoRosto: f.rosto, veiculo: { placa: f.placa, tipo: f.tipoV, km: kmDoCampo(f.km) }, retido: !!(f._retidos.length && S.pacote.retencaoLigada),
+  if (a === 'salvarVeicular' && faltaOKm(f) && falta(faltaOKm(f))) return;
+  if (a === 'salvarVeicular') { var reg = { id: f.id, tipo: 'veicular', fotoRosto: f.rosto, veiculo: { placa: f.placa, tipo: f.tipoV, km: f.semKm ? '' : kmDoCampo(f.km) }, retido: !!(f._retidos.length && S.pacote.retencaoLigada),
     itens: f._itens.map(function (it) { return { item: it.replace(/^Lataria /, 'Lataria '), estado: f.estados[it], obs: f.obs[it] || '', foto: f.fotos[it] || '' }; }) };
     return concluir(reg, reg.retido ? 'VEÍCULO RETIDO: não saia com ele até um superior liberar.' : 'Checklist veicular salvo.'); }
   if (a === 'salvarSqp' && placaForaDaFrota(f.placa) && falta(avisoDePlacaFora(f.placa))) return;
