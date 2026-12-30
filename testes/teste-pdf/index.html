@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Teste do documento sem internet</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-192.png">
+<style>
+  body { font: 17px/1.45 system-ui, sans-serif; margin: 0 auto; max-width: 560px; padding: 16px; color: #111; background: #fff; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  ol { padding-left: 20px; }
+  #estado { padding: 12px; border: 2px solid #555; border-radius: 8px; font-weight: 700; }
+  button, a.b { display: block; box-sizing: border-box; width: 100%; margin: 12px 0; padding: 16px; font: inherit; font-weight: 700; text-align: center; border: 2px solid #111; border-radius: 8px; background: #fff; color: #111; text-decoration: none; }
+  iframe { width: 100%; height: 70vh; border: 2px solid #555; }
+  img { width: 100%; border: 2px solid #555; margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>Teste: documento sem internet (dados inventados)</h1>
+<ol>
+  <li>Com internet, espere "Pronto". iPhone: Compartilhar → Adicionar à Tela de Início; Android: menu → Instalar. Abra pelo ícone e espere "Pronto" de novo.</li>
+  <li>Ligue o modo avião, feche tudo e abra de novo pelo ícone.</li>
+  <li>Toque nos botões 1 a 4 e responda quais mostraram as <b>duas páginas</b>, e o modelo do celular.</li>
+</ol>
+<p id="estado" role="status">Preparando…</p>
+<a class="b" id="visor" target="_blank" rel="noopener">1. Abrir o PDF</a>
+<button id="dentro" type="button">2. Ver o PDF aqui dentro</button>
+<button id="fora" type="button">3. Abrir o PDF em outro aplicativo</button>
+<button id="imagem" type="button">4. Ver como imagem</button>
+<div id="vista"></div>
+<script src="pagina.js"></script>
+</body>
+</html>
