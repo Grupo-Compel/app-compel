@@ -1,6 +1,9 @@
 {
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
+    { "titulo": "Segurança 0.9.4 · 31/12/2026", "itens": [
+      "No checklist do carro, o km do painel passou a ser obrigatório. Se o painel não mostra o km, marque \"O painel não mostra o km\".",
+      "Embaixo do campo aparece o último km que a Frota tem para a placa, só para conferir." ] },
     { "titulo": "App 1.37.0 · 29/12/2026", "itens": [
       "No primeiro acesso, o app pode perguntar se o e-mail da sua ficha está certo. Se não estiver, você informa o novo ali mesmo." ] },
     { "titulo": "App 1.36.0 · 29/12/2026", "itens": [
