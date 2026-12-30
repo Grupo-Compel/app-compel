@@ -1115,10 +1115,10 @@ function semLogin() { return enderecoDoLogin() ? '' : '<div class="aviso atencao
 function semSinalNaEntrada() { return '<div class="aviso atencao app-sem-sinal' + (comSinal() ? ' oculto' : '') + '">Sem sinal: só entra quem já entrou neste celular.</div>'; }
 // A tela de entrada é a do Portal: a moldura vermelha, a marca quadrada e o rodapé da Compel. O código da tela fica no
 // mesmo canto das outras telas, como no Portal (o App.html dele explica: quem liga para pedir ajuda procura ali).
-function telaDeEntrada(tela, corpo) {
+function telaDeEntrada(tela, corpo, avisoJaPosto) {
   return '<div class="login-tela"><span class="n-codigo-tela">' + CODIGOS[tela] + '</span><div class="moldura">' + botaoAjudaDaEntrada() +
     '<div class="login-marca"><svg class="logo-oficial" role="img" aria-label="Grupo Compel"><use href="#marca-quadrada"/></svg><div class="sub">App</div></div>' +
-    '<div class="cartao">' + semLogin() + semSinalNaEntrada() + corpo + mensagens() + '</div>' +
+    '<div class="cartao">' + semLogin() + semSinalNaEntrada() + corpo + (avisoJaPosto ? '' : mensagens()) + '</div>' +
     '<div class="login-rodape">Desde 1983, entregando excelência em energia elétrica.</div><div class="app-versao">versão ' + esc(VERSAO_APP) + '</div></div></div>';
 }
 
@@ -1149,8 +1149,14 @@ function telaPrimeiro() {
   var p = E.prova, semEmail = E.confirmaEmail || !!(p && (p.emailCerto || p.tipo === 'EMAIL_CERTO'));
   return telaDeEntrada('primeiro', '<p class="etiqueta n-secao app-sem-margem">Primeiro acesso</p>' + campoCpf() +
     (semEmail ? '' : campo('email', 'Seu e-mail', 'type="email" inputmode="email" autocomplete="email" placeholder="nome@dominio.com"', 'É por aqui que a senha temporária chega, se um dia você esquecer a sua.')) +
-    campoSenha('senha', 'Crie uma senha', true) + campoSenha('senha2', 'Repita a senha', true) + campoMatricula() + campoDaProva() +
-    (p && p.tipo === 'EMAIL_CERTO' ? '' : botao('criarSenha', E.ocupado ? 'Criando…' : p && p.tipo === 'TROCA' ? 'Continuar' : 'Criar senha e entrar', E.ocupado, false, E.ocupado || !enderecoDoLogin())) + botao('irEntrar', 'Voltar', false, true));
+    campoSenha('senha', 'Crie uma senha', true) + campoSenha('senha2', 'Repita a senha', true) + campoMatricula() + avisoDaProva() + campoDaProva() +
+    (p && p.tipo === 'EMAIL_CERTO' ? '' : botao('criarSenha', E.ocupado ? 'Criando…' : p && p.tipo === 'TROCA' ? 'Continuar' : 'Criar senha e entrar', E.ocupado, false, E.ocupado || !enderecoDoLogin())) + botao('irEntrar', 'Voltar', false, true), !!p);
+}
+/* 823: com um passo de confirmação aberto, o aviso vem antes dos campos novos; embaixo do "Voltar" a pessoa só o via rolando.
+   `alert` nos dois: a tela é redesenhada inteira, e um `status` que já nasce escrito o leitor de tela costuma não falar. */
+function avisoDaProva() {
+  var m = E.prova ? mensagens().replace(' role="alert"', '').replace(/ id="(erro|ok)"/g, ' id="$1" role="alert"') : '';
+  return m ? '<div class="app-aviso-prova">' + m + '</div>' : '';
 }
 function telaTrocar() {
   return telaDeEntrada('trocar', '<p class="etiqueta n-secao app-sem-margem">Troca de senha</p><p>Escolha uma senha sua para continuar. A que você usou agora (a senha temporária, ou a que a administração pediu para trocar) deixa de valer.</p>' +
@@ -1611,6 +1617,7 @@ function desenhar() {
   Object.keys(guardados).forEach(function (id) { var c = $(id); if (c) c.value = guardados[id]; });
   // 823: ao voltar do código para os quatro campos, o que foi digitado neles volta junto.
   if (E.prova && E.prova.tipo === 'TROCA' && E.prova.troca) Object.keys(E.prova.troca).forEach(function (id) { var c = $(id); if (c && !c.value) c.value = E.prova.troca[id]; });
+  var av = document.querySelector('.app-aviso-prova'); if (av) av.scrollIntoView({ block: 'nearest' });
   if (E.cpfLevar) { var cc = $('cpf'); if (cc && !cc.value) cc.value = mascaraDoCpf(E.cpfLevar); E.cpfLevar = ''; }
 }
 function telaLogada() { return TELAS_DE_DENTRO.indexOf(E.tela) >= 0; }

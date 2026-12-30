@@ -2612,11 +2612,16 @@ var TESTES = {
     }
   },
   /* 823: "Este e-mail está certo?" no primeiro acesso, com os dois caminhos. A resposta segue junto em todo passo. */
-  T127_primeiro_acesso_confirma_o_email: async function () {
+  T141_primeiro_acesso_confirma_o_email: async function () {
     var x = loginComAna(); x.L.pessoas[x.cpf].senha = ''; x.L.confirmaEmail = true; x.L.pedeNovo = false;
     var a = await abrir(x.L, { largura: 360 }), p = a.page;
     var ultimo = function () { return x.L.pedidos.filter(function (q) { return q.acao === 'criarSenha'; }).pop(); };
     var valor = function (s) { return p.$eval(s, function (c) { return c.value; }); };
+    // O aviso vem antes do primeiro campo novo, é anunciado e está à vista sem a pessoa rolar.
+    var avisoAcima = function (aviso, campoNovo) {
+      return p.evaluate(function (q) { var a = document.querySelector(q[0]), c = document.querySelector(q[1]); if (!a || !c) return false; var r = a.getBoundingClientRect();
+        return !!(a.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && a.getAttribute('role') === 'alert' && r.top >= 0 && r.bottom <= innerHeight; }, [aviso, campoNovo]);
+    };
     var foto = async function (n) { if (!process.env.CAPTURAS) return; await p.setViewportSize({ width: 375, height: 812 }); await p.evaluate(function () { window.scrollTo(0, 0); }); await p.screenshot({ path: path.join(process.env.CAPTURAS, n + '_375.png'), fullPage: true }); await p.setViewportSize({ width: 360, height: 740 }); };
     await p.click('[data-acao="irPrimeiro"]'); await p.waitForSelector('#senha2');
     await p.waitForTimeout(600);
@@ -2638,12 +2643,14 @@ var TESTES = {
     await p.click('[data-acao="criarSenha"]'); await p.waitForSelector('[data-acao="emailSim"]');
     afirmar(ultimo().emailCerto === undefined, 'outro CPF não herda a resposta');
     await p.click('[data-acao="emailNao"]'); await p.waitForSelector('#emailNovo');
+    afirmar(await avisoAcima('#ok', '#nascimento'), 'na troca, o aviso vem acima da data de nascimento');
     await foto('3_trocar_o_email');
     await p.fill('#nascimento', '31051990'); await p.fill('#conta', '432X'); await p.fill('#emailNovo', 'nova@exemplo.com'); await p.fill('#emailNovo2', 'nova@exemplo.com');
     await foto('4_trocar_preenchido');
     await p.fill('#nascimento', ''); await p.fill('#conta', ''); await p.fill('#emailNovo', ''); await p.fill('#emailNovo2', '');
     antes = x.L.pedidos.length;
     await p.click('[data-acao="criarSenha"]'); await esperarTexto(p, 'Preencha os quatro campos.');
+    afirmar(await avisoAcima('#erro', '#nascimento'), 'o erro vem acima e fica à vista');
     await p.fill('#nascimento', '31051990'); await p.type('#conta', '43a2x9'); await p.fill('#emailNovo', 'nova@exemplo.com'); await p.fill('#emailNovo2', 'outra@exemplo.com');
     afirmar((await valor('#conta')) === '432x9', 'a conta aceita só números e X, até 5');
     await p.fill('#emailNovo2', 'nova@exemplo.com'); await p.fill('#conta', '432X'); await p.fill('#conta', '432x9'); await p.fill('#emailNovo2', 'outra@exemplo.com');
@@ -2651,6 +2658,7 @@ var TESTES = {
     afirmar(x.L.pedidos.length === antes, 'campo faltando ou e-mails diferentes não vão ao login');
     await p.fill('#conta', '432X'); await p.fill('#emailNovo2', 'nova@exemplo.com');
     await p.click('[data-acao="criarSenha"]'); await p.waitForSelector('#codigoEmail');
+    afirmar(await avisoAcima('#ok', '#codigoEmail'), 'no código, o aviso vem acima do campo');
     await foto('5_codigo');
     await p.click('[data-acao="corrigirEmail"]'); await p.waitForSelector('#emailNovo');
     afirmar((await valor('#emailNovo')) === 'nova@exemplo.com' && (await valor('#conta')) === '432X' && (await valor('#senha2')) === 'senha-nova-1', 'o digitado volta para consertar');
