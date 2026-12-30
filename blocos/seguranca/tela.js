@@ -240,7 +240,7 @@ var AJUDAS = {
   relatos: 'Os relatos de acidente e ocorrência feitos pelo celular nas suas bases. Sem confirmação: ninguém da engenharia de segurança confirmou ainda o que está sendo feito; os mais antigos vêm primeiro. Confirmados: os dos últimos 30 dias, com quem confirmou e a providência. Toque num relato para ler. Só a engenharia de segurança confirma; para os demais, a tela é para acompanhar. Quem se machucou não aparece aqui: isso fica na tela de acidentes do computador.',
   epi: 'Marque cada item: OK, com problema (foto e o que houve) ou faltando. O que estiver com problema ou faltando vira pedido para o almoxarifado. Se você avisou e ninguém corrigiu, isso conta a seu favor numa inspeção — salvo EPI: sem o EPI em condição, exerça o direito de recusa.',
   luvas: 'Adicione cada luva que você testou: o número e a classe. Para cada uma, infle no dispositivo e faça o teste visual contra a luz. Se uma reprovar, só ela sai de uso: tire a foto do defeito e avise o almoxarifado. As outras seguem valendo. As luvas do seu último teste aparecem no alto, é só tocar para testar de novo.',
-  veicular: 'O km é opcional: digite o que o painel mostra. Se for menor que o último km que a Frota tem para a placa (descontados 50 km), a tela avisa para você conferir; se estiver certo, pode seguir. Item por item: aprovado ou reprovado. Alguns itens têm também "N/A" (não se aplica a este veículo, como o limpador de para-brisa de um caminhão sem ele). Reprovado pede foto. Se reprovar um item crítico (os marcados com !), o veículo fica RETIDO: a equipe não sai com ele até um superior liberar no sistema.',
+  veicular: 'O km é opcional: digite o que o painel mostra. Embaixo do campo aparece o último km que a Frota tem para a placa, só para conferir. Se for menor que o último km que a Frota tem para a placa (descontados 50 km), a tela avisa para você conferir; se estiver certo, pode seguir. Item por item: aprovado ou reprovado. Alguns itens têm também "N/A" (não se aplica a este veículo, como o limpador de para-brisa de um caminhão sem ele). Reprovado pede foto. Se reprovar um item crítico (os marcados com !), o veículo fica RETIDO: a equipe não sai com ele até um superior liberar no sistema.',
   sqp: 'Siga as etapas com Continuar e Voltar no pé da tela; o número delas aparece no alto. Quando a tela traz todas as perguntas do formulário, responda cada uma: o Continuar diz o que falta. 1) A equipe (a formação do mês dá o encarregado e a matrícula do responsável), o local, a placa (aparecem as que já saíram com o prefixo) e quem conduz, e as pessoas inspecionadas.  Na etapa das irregularidades, escolha o desvio no catálogo, porque o nível vem da Política e não de você; cada uma com foto e os envolvidos, e o sistema cruza com os checklists do dia de cada um. Aqui também aparecem as pendências desta equipe ou pessoa: diga se já foi corrigida ou se ainda existe. Só a Blitz manda para a área decidir. Depois, as fotos da inspeção, opcionais. No fim, quando a tela pedir, tire a foto com a equipe (pela câmera, na hora) ou escreva por que não dá. Revise e envie; "alterar" volta à etapa.',
   blitz: 'Quatro etapas, com Continuar e Voltar no pé da tela. 1) Escolha o que vai inspecionar (pessoa, veículo ou equipe) e diga quem ou qual. 2) Marque item por item, categoria por categoria: não conforme pede o motivo e a foto, e vira irregularidade com prazo de correção. 3) O que ficou em aberto da Blitz anterior: diga se foi resolvido, se continua, ou mande para a área decidir, dizendo de quem é. 4) Revise e envie; "alterar" volta à etapa.',
   dds: 'Escolha a lista do DDS (a que foi impressa com todos da base), fotografe cada página assinada e confira o que ficou em amarelo. Presença só vale com a foto da lista — ela vai junto, como documento. Se o DDS foi feito com a folha antiga (a lista não saiu do sistema), use o botão "Informar no modelo antigo".',
@@ -595,6 +595,13 @@ function avisoDoKm(f, aoSair) {
   if (!(n < u.km - MARGEM_DO_KM)) return '';
   return '<p class="aviso atencao" role="alert">O último km desta placa que a Frota tem é ' + milhar(u.km) + (u.dia ? ' (' + h(u.dia) + ')' : '') + '. Você digitou ' + milhar(n) + '. Confira o painel; se estiver certo, pode seguir.</p>';
 }
+/* A REFERÊNCIA (359, 30/12/2026): o último km da placa fica à vista embaixo do campo. Não preenche sozinho: preenchido,
+   o motorista confirmaria um km velho. Sem placa conhecida pela Frota, não aparece nada. */
+function ultimoKmDaPlaca(f) {
+  var u = S.pacote && S.pacote.ultimoKm && S.pacote.ultimoKm[soPlaca(f.placa)];
+  if (!u || !u.km) return '';
+  return '<p class="seg-sub">Último km da Frota: ' + milhar(u.km) + (u.dia ? ' em ' + h(String(u.dia).slice(0, 5)) : '') + '</p>';
+}
 function atualizarAvisoDoKm(aoSair) {
   var e = document.getElementById('segAvisoKm');
   if (e && S.form) e.innerHTML = avisoDoKm(S.form, aoSair);
@@ -608,7 +615,7 @@ function telaVeicular() {
   var daFrota = placaDaFrota(f.placa);
   if (!f.tipoV && daFrota && daFrota.tipo && S.pacote && S.pacote.veiculos[daFrota.tipo]) f.tipoV = daFrota.tipo;
   var html = listaDePlacas() + '<div class="cartao"><div class="campo"><label>Placa</label><input data-campo="placa" list="segPlacas" value="' + h(f.placa) + '" placeholder="ABC1D23" autocapitalize="characters"></div>' + sobreAPlaca(f.placa) +
-    '<div class="campo"><label>Km do hodômetro (se puder ver)</label><input data-campo="km" inputmode="decimal" value="' + h(f.km || '') + '"></div><div id="segAvisoKm">' + avisoDoKm(f, true) + '</div><b>Tipo do veículo</b><div class="seg-chips">' +
+    '<div class="campo"><label>Km do hodômetro (se puder ver)</label><input data-campo="km" inputmode="decimal" value="' + h(f.km || '') + '"></div>' + ultimoKmDaPlaca(f) + '<div id="segAvisoKm">' + avisoDoKm(f, true) + '</div><b>Tipo do veículo</b><div class="seg-chips">' +
     tipos.map(function (t) { return '<button type="button" class="chip' + (f.tipoV === t ? ' ativo' : '') + '" data-acao="campo" data-c="tipoV" data-v="' + h(t) + '">' + h(t) + '</button>'; }).join('') + '</div></div>';
   if (!S.pacote) return html + '<div class="aviso atencao">Os itens de cada tipo de veículo chegam com o pacote. Abra com sinal uma vez.</div>';
   if (!f.tipoV) return html;
