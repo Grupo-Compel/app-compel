@@ -373,7 +373,7 @@ function telaInicio() {
   if (S.contexto || ehDe(['ENCARREGADO'])) html += '<button type="button" class="btn secundario" data-acao="equipe">Equipe do dia' + (S.contexto ? ' · ' + h(S.contexto.prefixo || '') : '') + '</button>';
   html += '<div class="cartao seg-meta">' + anel(feitos, dev.length) + '<div><b>Hoje</b><br><span class="seg-sub">' + feitos + ' de ' + dev.length + ' checklists da sua função</span></div></div>';
   html += '<div class="seg-tiles">';
-  dev.forEach(function (t) { var f = feitoHoje(t, eu.matricula); html += tile(t, TITULOS[t], f ? 'feito às ' + hora(f.carimbo.feitoEm) + (f.retido ? ' · RETIDO' : '') : 'falta fazer', { epi: '⛑', luvas: '✋', veicular: '🚚' }[t], f ? (f.retido ? 'ruim' : 'ok') : 'pend'); });
+  dev.forEach(function (t) { var f = feitoHoje(t, eu.matricula); html += tile(t, TITULOS[t], f ? 'feito às ' + hora(f.carimbo.feitoEm) + (f.retido ? ' · RETIDO' : '') : 'falta fazer', { epi: '⛑', luvas: '✋', veicular: iconeDoCarro() }[t], f ? (f.retido ? 'ruim' : 'ok') : 'pend'); });
   html += cartaoDoCarro(eu.matricula) + tile('meus', 'Meus dados', 'o que você fez no mês', '☺') + '</div>';
   return html;
 }
@@ -382,8 +382,8 @@ function telaInicio() {
 function cartaoDoCarro(matricula) {
   if (!S.pacote || (S.pacote.exigencias || {}).veicular) return '';
   var f = feitoHoje('veicular', matricula);
-  if (S.pacote.veicularNaTela || f) return tile('veicular', TITULOS.veicular, f ? 'feito às ' + hora(f.carimbo.feitoEm) + (f.retido ? ' · RETIDO' : '') : 'quando for dirigir', '🚚');
-  return tile('veicular', 'Vou dirigir hoje', 'fazer o checklist do carro', '🚚');
+  if (S.pacote.veicularNaTela || f) return tile('veicular', TITULOS.veicular, f ? 'feito às ' + hora(f.carimbo.feitoEm) + (f.retido ? ' · RETIDO' : '') : 'quando for dirigir', iconeDoCarro());
+  return tile('veicular', 'Vou dirigir hoje', 'fazer o checklist do carro', iconeDoCarro());
 }
 /* A escolha SQP ou Blitz, aberta pelo cartão "Inspeções" do Início do app (bloco 0.7.2; desenho do App §2, item 4). */
 function telaInspecoes() {
@@ -391,7 +391,9 @@ function telaInspecoes() {
   return '<div class="seg-tiles">' + tile('sqp', 'Inspeção SQP', meta ? 'em campo · meta ' + sqpNoMes() + ' de ' + meta : 'em campo, com o catálogo', '⚑') +
     tile('blitz', 'Blitz', 'na base: pessoa, veículo ou equipe', '✓') + '</div>';
 }
-function tile(t, nome, sub, icone, estado) { return '<button type="button" class="seg-tile ' + (estado || '') + '" data-acao="abrir" data-tela="' + t + '"><span class="seg-ico">' + h(icone || '•') + '</span><b>' + h(nome) + '</b><small>' + h(sub) + '</small></button>'; }
+/* O carro usa o desenho do próprio App: o emoji sai como um quadrado vazio em aparelho sem a fonte. */
+function iconeDoCarro() { return '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">' + ICONES_DA_BLITZ.veiculo + '</svg>'; }
+function tile(t, nome, sub, icone, estado) { return '<button type="button" class="seg-tile ' + (estado || '') + '" data-acao="abrir" data-tela="' + t + '"><span class="seg-ico">' + (String(icone || '').indexOf('<svg') === 0 ? icone : h(icone || '•')) + '</span><b>' + h(nome) + '</b><small>' + h(sub) + '</small></button>'; }
 function anel(n, de) {
   var C = 2 * Math.PI * 26, f = de ? Math.min(1, n / de) : 0;
   return '<svg width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="' + n + ' de ' + de + '"><circle cx="32" cy="32" r="26" fill="none" stroke="#E4E6EA" stroke-width="8"/><circle cx="32" cy="32" r="26" fill="none" stroke="#2a78d6" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + (C * f).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 32 32)"/><text x="32" y="37" text-anchor="middle" font-size="15" font-weight="700" fill="#231F20">' + n + '/' + de + '</text></svg>';
@@ -622,7 +624,14 @@ function faltaOKm(f) { return f.semKm || Number(kmDoCampo(f.km)) > 0 ? '' : 'Dig
 /* Os dois campos do formulário antigo que o campo usa (30/12/2026): observação em 70% e foto em 68% das respostas do ano. */
 function obsEFotoDoCarro(f) {
   return '<div class="cartao"><div class="campo"><label>Observação (se houver)</label><textarea class="seg-texto" data-campo="observacao" maxlength="500" rows="2">' + h(f.observacao || '') + '</textarea></div>' +
-    '<button type="button" class="btn secundario auto" data-acao="fotoCampo" data-c="fotoGeral">' + (f.fotoGeral ? 'Foto do veículo ✓' : 'Foto do veículo') + '</button></div>';
+    (f.semFoto ? '<div class="campo"><label>Por que não dá para tirar a foto</label><input data-campo="semFotoMotivo" maxlength="200" value="' + h(f.semFotoMotivo || '') + '"></div>'
+      : '<button type="button" class="btn secundario auto' + (f.fotoGeral ? '' : ' seg-foto-obrig') + '" data-acao="fotoCampo" data-c="fotoGeral">' + (f.fotoGeral ? 'Foto do veículo ✓' : 'Foto do veículo') + '</button>') +
+    '<div class="seg-chips"><button type="button" class="chip' + (f.semFoto ? ' ativo' : '') + '" aria-pressed="' + !!f.semFoto + '" data-acao="campo" data-c="semFoto" data-v="' + (f.semFoto ? '' : 'sim') + '">Não consigo tirar foto agora</button></div></div>';
+}
+/* A foto do veículo é obrigatória (30/12/2026): o formulário antigo já vinha com ela em todas as respostas de dezembro. */
+function faltaAFotoDoCarro(f) {
+  if (f.semFoto) return String(f.semFotoMotivo || '').trim() ? '' : 'Diga por que não dá para tirar a foto do veículo.';
+  return f.fotoGeral ? '' : 'Tire a foto do veículo ou toque em "Não consigo tirar foto agora".';
 }
 function telaVeicular() {
   var f = S.form = S.form || { id: novoId('vei'), tipo: 'veicular', placa: (S.contexto && S.contexto.placa) || '', tipoV: '', km: '', estados: {}, fotos: {}, obs: {} };
@@ -728,6 +737,8 @@ function linhaDaRevisao(titulo, texto, etapa) {
   return '<div class="seg-revisar"><div><b>' + h(titulo) + '</b><span class="seg-sub">' + texto + '</span></div><button type="button" class="link-texto" data-acao="irEtapa" data-v="' + etapa + '">alterar</button></div>';
 }
 /* O que apaga o Continuar (resolve-se com um toque) e o que o toque confere (depende de texto). */
+/* A meta da Blitz é da equipe (30/12/2026): inspecionando pessoa ou veículo, o prefixo também é obrigatório. */
+function equipeDaBlitz(f) { return String((f.alvoTipo === 'equipe' ? f.alvoId : f.equipe) || '').trim(); }
 function travaDaEtapa(f) {
   var n = etapaDe(f);
   if (f.tipo === 'sqp' && etapaDoSqp(f).id === 'irr' && f.nova) return 'Para continuar: acrescente ou cancele a irregularidade aberta.';
@@ -743,6 +754,7 @@ function conferirAoSeguir(f) {
   if (f.tipo === 'sqp') { var falta = faltaNaEtapaDoSqp(f, etapaDoSqp(f)); if (falta) return falta; }
   if (f.tipo === 'sqp' && etapaDoSqp(f).id === 'irr' && valeSemQuem(f, chavesDoSqp(f))) return 'Diga de quem é (a matrícula) em cada item mandado para a área decidir.';
   if (f.tipo === 'blitz' && n === 1 && !String(f.alvoId || '').trim()) return 'Diga quem ou o que foi inspecionado (matrícula, placa ou prefixo).';
+  if (f.tipo === 'blitz' && n === 1 && !equipeDaBlitz(f)) return 'Diga a equipe (o prefixo).';
   if (f.tipo === 'blitz' && n === 3 && valeSemQuem(f, chavesDaBlitz(f))) return 'Diga de quem é (a matrícula) em cada item mandado para a área decidir.';
   return '';
 }
@@ -1142,7 +1154,7 @@ var ICONES_DA_BLITZ = {
   equipe: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14.5c2.4.3 4 2 4.5 5"/>'
 };
 function telaBlitz() {
-  var f = S.form = S.form || { id: novoId('blz'), tipo: 'blitz', etapa: 1, alvoTipo: 'pessoa', alvoId: '', placa: '', condutor: '', integrantesTxt: '', cat: '', resp: {}, motivo: {}, fotos: {}, anterior: {} };
+  var f = S.form = S.form || { id: novoId('blz'), tipo: 'blitz', etapa: 1, alvoTipo: 'pessoa', alvoId: '', equipe: '', placa: '', condutor: '', integrantesTxt: '', cat: '', resp: {}, motivo: {}, fotos: {}, anterior: {} };
   if (!S.pacote) return '<div class="aviso atencao">A Blitz precisa do pacote (itens e catálogo). Abra com sinal uma vez.</div>';
   var cats = Object.keys(S.pacote.blitz).filter(function (c) { return f.alvoTipo === 'equipe' || S.pacote.blitz[c][0].alvo === f.alvoTipo; });
   if (cats.indexOf(f.cat) < 0) f.cat = cats[0] || '';
@@ -1158,6 +1170,7 @@ function telaBlitz() {
       return '<button type="button" class="seg-alvo' + (f.alvoTipo === x[0] ? ' ativo' : '') + '" data-acao="campo" data-c="alvoTipo" data-v="' + x[0] + '" aria-pressed="' + (f.alvoTipo === x[0]) + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + ICONES_DA_BLITZ[x[0]] + '</svg>' + x[1] + '</button>';
     }).join('') + '</div><div class="cartao">' +
       (f.alvoTipo === 'equipe' ? campoDaEquipe(f, 'alvoId', 'Prefixo da equipe') : '<div class="campo"><label>' + { pessoa: 'Matrícula', veiculo: 'Placa' }[f.alvoTipo] + '</label><input data-campo="alvoId"' + (f.alvoTipo === 'veiculo' ? ' list="segPlacas" autocapitalize="characters"' : ' inputmode="numeric"') + ' value="' + h(f.alvoId) + '"></div>') + (f.alvoTipo === 'veiculo' ? sobreAPlaca(f.alvoId) : '') + (f.alvoTipo === 'equipe' ? campoDoEncarregado(f, 'alvoId') : '') + daEquipe + campoCondutor(f, placaDaBlitz(f)) + '</div>' +
+      (f.alvoTipo === 'equipe' ? '' : campoDaEquipe(f, 'equipe', 'Equipe (prefixo)')) +
       avisoDoAnterior(chavesDaBlitz(f), 3);
   } else if (n === 2) {
     html += '<div class="seg-chips">' + cats.map(function (c) { var k = S.pacote.blitz[c].filter(function (it) { return f.resp[chaveBlitz(c, it.item)]; }).length; return '<button type="button" class="chip' + (f.cat === c ? ' ativo' : '') + '" data-acao="campo" data-c="cat" data-v="' + h(c) + '">' + h(c) + ' <b>' + k + '/' + S.pacote.blitz[c].length + '</b></button>'; }).join('') + '</div>';
@@ -1714,7 +1727,8 @@ document.addEventListener('click', function (ev) {
   if (a === 'salvarVeicular' && !String(f.placa).trim() && falta('Digite a placa do veículo.')) return;
   if (a === 'salvarVeicular' && placaForaDaFrota(f.placa) && falta(avisoDePlacaFora(f.placa))) return;
   if (a === 'salvarVeicular' && faltaOKm(f) && falta(faltaOKm(f))) return;
-  if (a === 'salvarVeicular') { var reg = { id: f.id, tipo: 'veicular', fotoRosto: f.rosto, veiculo: { placa: f.placa, tipo: f.tipoV, km: f.semKm ? '' : kmDoCampo(f.km), obs: String(f.observacao || '').trim(), foto: f.fotoGeral || '' }, retido: !!(f._retidos.length && S.pacote.retencaoLigada),
+  if (a === 'salvarVeicular' && faltaAFotoDoCarro(f) && falta(faltaAFotoDoCarro(f))) return;
+  if (a === 'salvarVeicular') { var reg = { id: f.id, tipo: 'veicular', fotoRosto: f.rosto, veiculo: { placa: f.placa, tipo: f.tipoV, km: f.semKm ? '' : kmDoCampo(f.km), obs: String(f.observacao || '').trim(), foto: f.semFoto ? '' : f.fotoGeral || '', semFotoMotivo: f.semFoto ? String(f.semFotoMotivo || '').trim() : '' }, retido: !!(f._retidos.length && S.pacote.retencaoLigada),
     itens: f._itens.map(function (it) { return { item: it.replace(/^Lataria /, 'Lataria '), estado: f.estados[it], obs: f.obs[it] || '', foto: f.fotos[it] || '' }; }) };
     return concluir(reg, reg.retido ? 'VEÍCULO RETIDO: não saia com ele até um superior liberar.' : 'Checklist veicular salvo.'); }
   if (a === 'salvarSqp' && placaForaDaFrota(f.placa) && falta(avisoDePlacaFora(f.placa))) return;
@@ -1734,6 +1748,7 @@ document.addEventListener('click', function (ev) {
     return concluir({ id: f.id, tipo: 'sqp', inspecao: Object.assign(fotoDaEquipeNoRegistro(f), { respostas: respostas || undefined, equipe: f.equipe, obra: String(f.obra || '').trim(), local: f.local, placa: f.placa, condutor: soPlaca(f.placa) ? matsDoTexto(f.condutor)[0] || '' : '', irregularidades: irrS, anterior: antS, integrantes: matsDoTexto(f.integrantesTxt), responsavel: matriculaDoResponsavel(f), fotos: f.fotos.slice() }) },
       'Inspeção SQP salva (' + f.irr.length + ' irregularidade(s)' + (antS.length ? ', ' + antS.length + ' pendente(s) conferido(s)' : '') + ').'); }
   if (a === 'salvarBlitz' && !String(f.alvoId).trim() && falta('Diga quem ou o que foi inspecionado (matrícula, placa ou prefixo).')) return;
+  if (a === 'salvarBlitz' && !equipeDaBlitz(f) && falta('Diga a equipe (o prefixo).')) return;
   if (a === 'salvarBlitz' && placaForaDaFrota(placaDaBlitz(f)) && falta(avisoDePlacaFora(placaDaBlitz(f)))) return;
   if (a === 'salvarBlitz' && valeSemQuem(f, chavesDaBlitz(f)) && falta('Diga de quem é (a matrícula) em cada item mandado para a área decidir.')) return;
   if (a === 'salvarBlitz') {
@@ -1745,7 +1760,7 @@ document.addEventListener('click', function (ev) {
       var p = k.split(SEP_BLITZ), it = (S.pacote.blitz[p[0]] || []).filter(function (x) { return x.item === p[1]; })[0];
       return it ? { desvio: it.desvio, envolvidos: envolvidos.slice(), itemBlitz: p[0] + ' · ' + it.item, motivo: f.motivo[k], foto: f.fotos[k] } : null;
     }).filter(Boolean), antB = anteriorParaEnviar(f, chavesDaBlitz(f));
-    return concluir({ id: f.id, tipo: 'blitz', inspecao: { alvo: { tipo: f.alvoTipo, id: f.alvoId }, placa: placaB, condutor: condutor, integrantes: presentes, irregularidades: irr, anterior: antB } },
+    return concluir({ id: f.id, tipo: 'blitz', inspecao: { alvo: { tipo: f.alvoTipo, id: f.alvoId }, equipe: equipeDaBlitz(f), placa: placaB, condutor: condutor, integrantes: presentes, irregularidades: irr, anterior: antB } },
       'Blitz salva (' + irr.length + ' não conforme' + (antB.length ? ', ' + antB.length + ' da anterior conferido(s)' : '') + ').');
   }
   if (a === 'fotoRelato') return pedirFoto(function (id) { if (f.fotos.length < FOTOS_POR_RELATO) f.fotos.push(id); });
