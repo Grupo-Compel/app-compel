@@ -621,7 +621,7 @@ function campoDoKm(f) {
 function faltaOKm(f) { return f.semKm || Number(kmDoCampo(f.km)) > 0 ? '' : 'Digite o km do painel ou marque "O painel não mostra o km".'; }
 /* Os dois campos do formulário antigo que o campo usa (30/12/2026): observação em 70% e foto em 68% das respostas do ano. */
 function obsEFotoDoCarro(f) {
-  return '<div class="cartao"><div class="campo"><label>Observação (se houver)</label><textarea data-campo="observacao" maxlength="500" rows="2">' + h(f.observacao || '') + '</textarea></div>' +
+  return '<div class="cartao"><div class="campo"><label>Observação (se houver)</label><textarea class="seg-texto" data-campo="observacao" maxlength="500" rows="2">' + h(f.observacao || '') + '</textarea></div>' +
     '<button type="button" class="btn secundario auto" data-acao="fotoCampo" data-c="fotoGeral">' + (f.fotoGeral ? 'Foto do veículo ✓' : 'Foto do veículo') + '</button></div>';
 }
 function telaVeicular() {
