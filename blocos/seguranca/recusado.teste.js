@@ -12,7 +12,7 @@ function reg(tipo, estado) {
 var caixa = { S: { pacote: { feitasNoMes: { sqp: 2 } }, registros: [], pessoa: { matricula: '1' } }, SEG_DIAS_GUARDADOS: 35, h: String,
   hoje: function () { return '2026-12-30'; }, TITULOS: { epi: 'EPI', luvas: 'Luvas', sqp: 'SQP', veicular: 'Veicular' } };
 vm.createContext(caixa);
-vm.runInContext(['valeu', 'sqpNoMes', 'feitoHoje', 'luvasNaSemana', 'telaMeus', 'saiDoCelularEm', 'telaFila'].map(funcao).join('\n'), caixa);
+vm.runInContext(['valeu', 'itemDoDia', 'jaRefeito', 'sqpNoMes', 'feitoHoje', 'luvasNaSemana', 'telaMeus', 'saiDoCelularEm', 'telaFila'].map(funcao).join('\n'), caixa);
 
 caixa.S.registros = [reg('epi', 'recusado'), reg('luvas', 'recusado'), reg('sqp', 'recusado'), reg('veicular', 'recusado')];
 afirmar(!caixa.feitoHoje('epi', '1') && !caixa.feitoHoje('veicular', '1'), 'recusado não conta como feito hoje');
@@ -26,4 +26,29 @@ afirmar(/sai deste celular em 03\/02\/2027/.test(fila), 'a fila diz o dia em que
 caixa.S.registros = [reg('epi', 'guardado'), reg('sqp', 'guardado'), reg('sqp', 'enviado'), reg('luvas', 'enviado')];
 afirmar(!!caixa.feitoHoje('epi', '1') && caixa.luvasNaSemana('1') && caixa.sqpNoMes() === 3, 'o que espera sinal e o enviado continuam valendo');
 afirmar(!/sai deste celular/.test(caixa.telaFila()), 'quem só espera sinal não ganha aviso de saída');
+
+/* Refeito: o recusado perde o "Mandar de novo", para não subir em dobro (carta 3989). */
+function com(tipo, estado, id, mais) { return Object.assign(reg(tipo, estado), { id: id }, mais); }
+function botoes(l) { caixa.S.registros = l; return (caixa.telaFila().match(/data-acao="reenviar" data-id="[^"]*"/g) || []).map(function (x) { return x.split('"')[3]; }).join(','); }
+['guardado', 'enviado'].forEach(function (e) {
+  afirmar(botoes([com('epi', 'recusado', 'a'), com('epi', e, 'b')]) === '', 'EPI refeito (' + e + '): sem botão');
+});
+botoes([com('epi', 'recusado', 'a'), com('epi', 'guardado', 'b')]);
+afirmar(/já foi refeito/.test(caixa.telaFila()), 'a fila explica por que não há botão');
+afirmar(botoes([com('epi', 'recusado', 'a'), com('epi', 'recusado', 'b')]) === 'a,b', 'dois recusados, nenhum aceito: os dois podem subir');
+afirmar(botoes([com('epi', 'recusado', 'a'), com('epi', 'enviado', 'b', { dia: '2026-12-29' })]) === 'a', 'de outro dia não substitui');
+afirmar(botoes([com('epi', 'recusado', 'a'), com('epi', 'enviado', 'b', { carimbo: { feitoEm: '', emNomeDe: { matricula: '2' } } })]) === 'a', 'de outra pessoa não substitui');
+var carro = function (e, id, placa) { return com('veicular', e, id, { veiculo: { placa: placa } }); };
+afirmar(botoes([carro('recusado', 'a', 'ABC-1D23'), carro('enviado', 'b', 'abc1d23')]) === '', 'o mesmo carro: sem botão');
+afirmar(botoes([carro('recusado', 'a', 'ABC1D23'), carro('enviado', 'b', 'XYZ9A88')]) === 'a', 'outro carro no mesmo dia continua podendo subir');
+var luva = function (e, id, codigos) { return com('luvas', e, id, { luvas: { itens: codigos.map(function (c) { return { codigo: c }; }) } }); };
+afirmar(botoes([luva('recusado', 'a', ['10', '11']), luva('enviado', 'b', ['11', '10', '12'])]) === '', 'as mesmas luvas refeitas: sem botão');
+afirmar(botoes([luva('recusado', 'a', ['10', '11']), luva('enviado', 'b', ['10'])]) === 'a', 'faltou uma luva: o botão fica');
+var sqp = function (e, id, local) { return com('sqp', e, id, { inspecao: { equipe: 'EQ1', local: local, obra: '' } }); };
+afirmar(botoes([sqp('recusado', 'a', 'Rua A'), sqp('guardado', 'b', 'Rua A')]) === '' && botoes([sqp('recusado', 'a', 'Rua A'), sqp('guardado', 'b', 'Rua B')]) === 'a', 'SQP: só a da mesma equipe e local substitui');
+var blitz = function (e, id, alvo) { return com('blitz', e, id, { inspecao: { alvo: { tipo: 'pessoa', id: alvo } } }); };
+afirmar(botoes([blitz('recusado', 'a', '7'), blitz('enviado', 'b', '7')]) === '' && botoes([blitz('recusado', 'a', '7'), blitz('enviado', 'b', '8')]) === 'a', 'Blitz: por quem ou o que foi inspecionado');
+var corr = function (e, id, irr, dia) { return com('correcao', e, id, { dia: dia, correcao: { idIrregularidade: irr } }); };
+afirmar(botoes([corr('recusado', 'a', 'I1', '2026-12-29'), corr('enviado', 'b', 'I1', '2026-12-30')]) === '', 'correção da mesma irregularidade, em qualquer dia');
+afirmar(/if \(a === 'reenviar'\)[^\n]*jaRefeito\(r, S\.registros\)/.test(fonte), 'o toque também confere, se a tela estiver velha');
 process.exit(falhas ? 1 : 0);

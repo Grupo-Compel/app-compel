@@ -1559,13 +1559,31 @@ function saiDoCelularEm(r) {
   var d = new Date(Date.parse(r.guardadoEm) + SEG_DIAS_GUARDADOS * 86400000);
   return isNaN(d) ? '' : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
+/* O que identifica "o mesmo item": quem, o dia e o objeto. Na dúvida a chave é mais estreita, e o botão fica. */
+function itemDoDia(r) {
+  var i = r.inspecao || {}, d = r.dds || {}, rel = r.relato || {}, limpo = function (v) { return String(v || '').replace(/[^0-9a-z]/gi, '').toUpperCase(); };
+  if (r.tipo === 'correcao') return 'correcao|' + (r.correcao || {}).idIrregularidade;
+  if (r.tipo === 'confirmacao') return 'confirmacao|' + (r.confirmacao || {}).idRelato;
+  var objeto = { veicular: [(r.veiculo || {}).placa], sqp: [i.equipe, i.placa, i.obra, i.local], blitz: [(i.alvo || {}).tipo, (i.alvo || {}).id, i.equipe, i.placa],
+    dds: [d.idLista || d.ministrou, d.inicio], relato: [rel.tipo, rel.data, rel.hora, rel.local] }[r.tipo] || [];
+  return [r.tipo, r.dia, String(r.carimbo.emNomeDe.matricula)].concat(objeto.map(limpo)).join('|');
+}
+/* O recusado que já foi feito de novo (aceito ou esperando sinal) não se manda outra vez: subiria em dobro (carta 3989).
+   Nas luvas, só quando o novo cobre todas as luvas do recusado. */
+function jaRefeito(r, registros) {
+  var codigos = function (x) { return ((x.luvas || {}).itens || []).map(function (l) { return String(l.codigo); }); };
+  var outros = registros.filter(function (x) { return x.id !== r.id && valeu(x) && itemDoDia(x) === itemDoDia(r); });
+  if (r.tipo !== 'luvas') return outros.length > 0;
+  var feitas = [].concat.apply([], outros.map(codigos));
+  return outros.length > 0 && codigos(r).every(function (c) { return feitas.indexOf(c) >= 0; });
+}
 function telaFila() {
   var l = S.registros.filter(function (r) { return r.estado !== 'enviado'; });
   if (!l.length) return '<div class="aviso ok">Nada esperando: tudo o que foi feito neste celular já subiu.</div>';
   /* O recusado tem "mandar de novo": a recusa é da regra (perfil, base, documento), e quando a regra muda — o acesso
      chega, a lista é gerada — o mesmo registro passa. */
   return l.map(function (r) { return '<div class="cartao seg-item"><b>' + h(TITULOS[r.tipo]) + '</b> · ' + h(r.carimbo.emNomeDe.nome || r.carimbo.emNomeDe.matricula) + '<small class="seg-sub">' + h(r.dia) + ' · ' + (r.estado === 'recusado' ? 'RECUSADO: ' + h(r.ultimoErro) + ' · não conta como feito' + (saiDoCelularEm(r) ? ' · sai deste celular em ' + saiDoCelularEm(r) : '') : 'esperando sinal' + (r.ultimoErro ? ' (' + h(r.ultimoErro) + ')' : '')) + '</small>' +
-    (r.estado === 'recusado' ? '<button type="button" class="btn secundario auto" data-acao="reenviar" data-id="' + h(r.id) + '">Mandar de novo</button>' : '') + '</div>'; }).join('') +
+    (r.estado !== 'recusado' ? '' : jaRefeito(r, S.registros) ? '<small class="seg-sub">Este item já foi refeito: não precisa mandar de novo.</small>' : '<button type="button" class="btn secundario auto" data-acao="reenviar" data-id="' + h(r.id) + '">Mandar de novo</button>') + '</div>'; }).join('') +
     '<button type="button" class="btn secundario" data-acao="enviarAgora">Enviar agora</button>';
 }
 
@@ -1623,7 +1641,7 @@ document.addEventListener('click', function (ev) {
   if (a === 'equipe') return ir('equipe');
   if (a === 'fila') return ir('fila');
   if (a === 'enviarAgora' || a === 'buscarPacote') return segGravarConfig('pacoteEm', null).then(function () { return enviarEAtualizar(0); }).then(carregarLocal).then(desenhar);
-  if (a === 'reenviar') return SEG_BANCO.ler('registros', b.dataset.id).then(function (r) { if (!r) return; r.estado = 'guardado'; r.ultimoErro = ''; return SEG_BANCO.gravar('registros', r); }).then(function () { return enviarEAtualizar(0); }).then(carregarLocal).then(desenhar);
+  if (a === 'reenviar') return SEG_BANCO.ler('registros', b.dataset.id).then(function (r) { if (!r || jaRefeito(r, S.registros)) return; r.estado = 'guardado'; r.ultimoErro = ''; return SEG_BANCO.gravar('registros', r); }).then(function () { return enviarEAtualizar(0); }).then(carregarLocal).then(desenhar);
   if (a === 'fazerPor') { var p = S.contexto.equipe.filter(function (x) { return String(x.matricula) === String(b.dataset.m); })[0]; return ir(b.dataset.t, p); }
   if (a === 'estadoItem') {
     var item = f._itens[+b.dataset.i]; f.estados[item] = v;
