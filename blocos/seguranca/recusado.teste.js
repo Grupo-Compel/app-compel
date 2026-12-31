@@ -28,7 +28,8 @@ afirmar(!!caixa.feitoHoje('epi', '1') && caixa.luvasNaSemana('1') && caixa.sqpNo
 afirmar(!/sai deste celular/.test(caixa.telaFila()), 'quem só espera sinal não ganha aviso de saída');
 
 /* Refeito: o recusado perde o "Mandar de novo", para não subir em dobro (carta 3989). */
-function com(tipo, estado, id, mais) { return Object.assign(reg(tipo, estado), { id: id }, mais); }
+/* Os aceitos e os da fila são feitos depois do recusado, salvo quando o caso diz outra hora. */
+function com(tipo, estado, id, mais) { return Object.assign(reg(tipo, estado), { id: id }, estado === 'recusado' ? {} : { guardadoEm: '2026-12-30T15:00:00.000Z' }, mais); }
 function botoes(l) { caixa.S.registros = l; return (caixa.telaFila().match(/data-acao="reenviar" data-id="[^"]*"/g) || []).map(function (x) { return x.split('"')[3]; }).join(','); }
 ['guardado', 'enviado'].forEach(function (e) {
   afirmar(botoes([com('epi', 'recusado', 'a'), com('epi', e, 'b')]) === '', 'EPI refeito (' + e + '): sem botão');
@@ -51,4 +52,11 @@ afirmar(botoes([blitz('recusado', 'a', '7'), blitz('enviado', 'b', '7')]) === ''
 var corr = function (e, id, irr, dia) { return com('correcao', e, id, { dia: dia, correcao: { idIrregularidade: irr } }); };
 afirmar(botoes([corr('recusado', 'a', 'I1', '2026-12-29'), corr('enviado', 'b', 'I1', '2026-12-30')]) === '', 'correção da mesma irregularidade, em qualquer dia');
 afirmar(/if \(a === 'reenviar'\)[^\n]*jaRefeito\(r, S\.registros\)/.test(fonte), 'o toque também confere, se a tela estiver velha');
+/* Aceito de manhã e recusado à tarde (Revisão 2 nº 3990): o recusado é outro trabalho, e o botão fica. */
+var cedo = { guardadoEm: '2026-12-30T08:00:00.000Z' };
+afirmar(botoes([com('epi', 'enviado', 'b', cedo), com('epi', 'recusado', 'a')]) === 'a', 'aceito antes do recusado não substitui');
+afirmar(botoes([com('sqp', 'enviado', 'b', Object.assign({ inspecao: { equipe: 'EQ1', local: 'Rua A' } }, cedo)), sqp('recusado', 'a', 'Rua A')]) === 'a', 'SQP de antes, no mesmo local: o botão fica');
+var antiga = luva('enviado', 'b', ['10']); Object.assign(antiga, cedo);
+afirmar(botoes([antiga, luva('recusado', 'a', ['10'])]) === 'a', 'luva testada antes não substitui');
+afirmar(botoes([Object.assign(corr('enviado', 'b', 'I1', '2026-12-30'), cedo), corr('recusado', 'a', 'I1', '2026-12-30')]) === 'a', 'correção de antes: o botão fica');
 process.exit(falhas ? 1 : 0);

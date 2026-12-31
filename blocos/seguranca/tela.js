@@ -1569,10 +1569,10 @@ function itemDoDia(r) {
   return [r.tipo, r.dia, String(r.carimbo.emNomeDe.matricula)].concat(objeto.map(limpo)).join('|');
 }
 /* O recusado que já foi feito de novo (aceito ou esperando sinal) não se manda outra vez: subiria em dobro (carta 3989).
-   Nas luvas, só quando o novo cobre todas as luvas do recusado. */
+   Só vale o salvo DEPOIS do recusado: o de antes é outro trabalho. Nas luvas, só quando o novo cobre todas as luvas do recusado. */
 function jaRefeito(r, registros) {
   var codigos = function (x) { return ((x.luvas || {}).itens || []).map(function (l) { return String(l.codigo); }); };
-  var outros = registros.filter(function (x) { return x.id !== r.id && valeu(x) && itemDoDia(x) === itemDoDia(r); });
+  var outros = registros.filter(function (x) { return x.id !== r.id && valeu(x) && String(x.guardadoEm) > String(r.guardadoEm) && itemDoDia(x) === itemDoDia(r); });
   if (r.tipo !== 'luvas') return outros.length > 0;
   var feitas = [].concat.apply([], outros.map(codigos));
   return outros.length > 0 && codigos(r).every(function (c) { return feitas.indexOf(c) >= 0; });
