@@ -426,7 +426,7 @@ function esqueciSenha() {
 
 /* Sair: a próxima pessoa entra. O que esta pessoa deixou guardado (o verificador, a sessão) continua, para ela entrar
    sem sinal amanhã e para a fila dos blocos subir com a sessão dela (FRONTEIRA §2.1). */
-function sair() { desligarNotificacao(false); E.atual = null; E.escolhida = null; E.erro = ''; E.ok = ''; E.avisos = null; E.relato = null; E.relatoGuardado = null; return gravarAtual().then(function () { irPara('entrar'); }); }
+function sair() { desligarNotificacao(false); docEsquecerNaMemoria(); E.atual = null; E.escolhida = null; E.erro = ''; E.ok = ''; E.avisos = null; E.relato = null; E.relatoGuardado = null; return gravarAtual().then(function () { irPara('entrar'); }); }
 /* Tirar a pessoa deste celular: o verificador e a sessão saem. Não desliga nada no Núcleo (a sessão vence sozinha em
    30 dias sem contato, ou é cortada pelo administrador). */
 function esquecerNesteCelular() {
@@ -449,7 +449,7 @@ function tirarOsDados(faltam) {
   // O que falta enviar continua no banco do bloco (FRONTEIRA §5.5, cuidado 2); a sessão que o envia fica presa à saída.
   // O registro dos descartes também é da pessoa e sai com os dados dela (Revisão → App nº 6).
   var sessoes = faltam ? cascaMudarSaida(mat, { ate: Date.now() + CASCA_PRAZO_DA_SAIDA }) : Promise.all([cascaEsquecerSessoes(mat), cascaMudarSaida(mat, null)]);
-  return Promise.all([gravarPessoas(), gravarAtual(), sessoes, cascaEsquecerNosBlocos(mat), cascaEsquecerResumos(mat), cascaGravar('descartes', []), cascaEsquecerUso(chave)]).then(function () {
+  return Promise.all([gravarPessoas(), gravarAtual(), sessoes, cascaEsquecerNosBlocos(mat), cascaEsquecerResumos(mat), cascaGravar('descartes', []), cascaEsquecerUso(chave), documentosEsquecer(chave)]).then(function () {
     irPara('entrar', 'Seus dados saíram deste celular.' + (faltam ? ' O que falta enviar sobe quando houver sinal.' : ''));
     if (faltam) blocosQueEnviam().forEach(function (b) { cascaPedirSegundoPlano(b.envia.etiqueta); });
     if (faltam) lerEnvio().then(function () { return enviarOQueEspera('dados tirados'); });
@@ -1040,9 +1040,10 @@ function marcarAvisosVistos() {
    As telas usam as classes da folha do Núcleo (estilo/nucleo.css), as mesmas do App.html do Portal: a tela de
    entrada com a moldura vermelha e a marca quadrada, a barra grafite com a marca horizontal, a saudação, o rótulo
    "Seus sistemas" e os cartões .n-modulo. O que só o app tem leva o prefixo app- e mora no index.html. */
-var CODIGOS = { entrar: 'APP-01', primeiro: 'APP-02', trocar: 'APP-03', esqueci: 'APP-04', inicio: 'APP-05', avisos: 'APP-06', perfil: 'APP-07', envio: 'APP-08', termo: 'APP-09', relato: 'APP-10', agenda: 'APP-12', retidos: 'APP-13', retido: 'APP-14' };
-var TELAS_DE_DENTRO = ['inicio', 'avisos', 'envio', 'perfil', 'termo', 'relato', 'agenda', 'retidos', 'retido'];
+var CODIGOS = { entrar: 'APP-01', primeiro: 'APP-02', trocar: 'APP-03', esqueci: 'APP-04', inicio: 'APP-05', avisos: 'APP-06', perfil: 'APP-07', envio: 'APP-08', termo: 'APP-09', relato: 'APP-10', agenda: 'APP-12', retidos: 'APP-13', retido: 'APP-14' , carro: 'APP-15' };
+var TELAS_DE_DENTRO = ['inicio', 'avisos', 'envio', 'perfil', 'termo', 'relato', 'agenda', 'retidos', 'retido', 'carro'];
 var AJUDAS = {
+  carro: 'O documento e os laudos do carro que você dirige. O App baixa com internet e eles abrem sem ela; a data mostra quando cada um foi baixado. Trocou de carro, os do anterior saem do celular na próxima vez com internet. Na fiscalização vale o documento impresso que está no carro.',
   retidos: 'Veículos que o checklist reteve e que você pode liberar. Toque em "Ver o caso" para decidir. Precisa de sinal.',
   retido: 'Liberar pede a declaração marcada e o motivo. Manter retido pede o motivo. As duas escolhas ficam registradas com o seu nome, a data e a hora. Precisa de sinal.',
   entrar: 'Entre com o seu CPF e a mesma senha do Portal. Quem já entrou neste celular aparece na lista: toque no seu nome e digite só a senha. Sem sinal, só entra quem já entrou neste celular com sinal antes. A entrada vale até o fim do dia; amanhã o app pede a senha de novo. Se o seu cadastro pedir a matrícula, o campo aparece embaixo da senha depois do primeiro "Entrar": digite só o número, como está no crachá ou no contracheque. Errar gasta uma das tentativas.',
@@ -1230,6 +1231,7 @@ function telaInicio() {
   var relatar = todos.filter(function (x) { return x.atalho.id === 'relato'; })[0], atalhos = todos.filter(function (x) { return x !== relatar; });
   if (relatar) h += '<button type="button" class="app-relatar-inicio" id="relatarTopo" data-acao="atalho" data-bloco="' + esc(relatar.bloco.id) + '" data-atalho="relato"' + (E.ocupado ? ' disabled' : '') + '>' +
     '<span class="app-relatar-inicio-icone" aria-hidden="true">' + esc(relatar.atalho.icone || '⚠️') + '</span><span><b>' + esc(relatar.atalho.nome) + '</b><small>Funciona sem sinal</small></span></button>';
+  h += htmlDoCartaoDoCarro();
   var mat = cascaMatricula(p.matricula), retidos = quantosRetidos();
   if (atalhos.length || retidos) h += '<p class="etiqueta n-secao">Acesso rápido</p><div class="app-atalhos" id="atalhos">' + (retidos ? atalhoDosRetidos(retidos) : '') + atalhos.map(function (x) {
     var rb = ((E.resumos || {})[x.bloco.id] || {})[mat], r = resumoDoDia(rb && rb.itens && rb.itens[x.atalho.id], rb && rb.em, p);
@@ -1601,7 +1603,7 @@ function desenhar() {
   $('abas').classList.toggle('oculto', !logado);
   $('botaoAjuda').setAttribute('aria-expanded', E.ajuda ? 'true' : 'false');
   $('botaoRelato').classList.toggle('oculto', !(logado && E.relatoLigado && tela !== 'relato'));
-  Array.prototype.forEach.call(document.querySelectorAll('#abas button'), function (b) { b.classList.toggle('ativo', b.getAttribute('data-aba') === (tela === 'retidos' || tela === 'retido' ? 'inicio' : tela)); });
+  Array.prototype.forEach.call(document.querySelectorAll('#abas button'), function (b) { b.classList.toggle('ativo', b.getAttribute('data-aba') === (tela === 'retidos' || tela === 'retido' || tela === 'carro' ? 'inicio' : tela)); });
   var n = logado ? quantosNovos() : 0, bol = $('bolinha'); bol.classList.toggle('oculto', !n); bol.textContent = n > 9 ? '9+' : n;
   // A aba de Envio só existe quando algum bloco deste app envia; a bolinha dela é o que espera para subir.
   $('abaEnvio').classList.toggle('oculto', !blocosQueEnviam().length);
@@ -1616,7 +1618,7 @@ function desenhar() {
   var comMatricula = (E.matricula || E.ocupado || E.prova) && (tela === 'entrar' || tela === 'primeiro');
   if (E.telaDesenhada === tela) ['cpf', 'email', 'matricula', 'codigoEmail', 'nascimento', 'conta', 'emailNovo', 'emailNovo2'].concat(comMatricula ? ['senha', 'senha2'] : []).forEach(function (id) { var c = $(id); if (c) guardados[id] = c.value; });
   E.telaDesenhada = tela;
-  var html = { entrar: telaEntrar, primeiro: telaPrimeiro, trocar: telaTrocar, esqueci: telaEsqueci, inicio: telaInicio, avisos: telaAvisos, envio: telaEnvio, termo: telaTermo, perfil: telaPerfil, relato: telaRelato, agenda: telaAgenda, retidos: telaRetidos, retido: telaRetido }[tela];
+  var html = { entrar: telaEntrar, primeiro: telaPrimeiro, trocar: telaTrocar, esqueci: telaEsqueci, inicio: telaInicio, avisos: telaAvisos, envio: telaEnvio, termo: telaTermo, perfil: telaPerfil, relato: telaRelato, agenda: telaAgenda, retidos: telaRetidos, retido: telaRetido, carro: telaCarro }[tela];
   $('corpo').innerHTML = html ? html() : '<div class="carregando">Abrindo…</div>';
   if (html) caixaDeAjuda(tela, logado);
   janelaDosRetidos(logado && tela);
@@ -1642,9 +1644,12 @@ function guardarVoltar(tela) {
   if (tela === 'inicio' || TELAS_DE_DENTRO.indexOf(tela) < 0) return;
   try { if (!(history.state && history.state.dentro)) history.pushState({ dentro: true }, ''); } catch (e) { }
 }
-window.addEventListener('popstate', function () { if (E.atual && telaLogada() && E.tela !== 'inicio') irPara(E.tela === 'retido' ? 'retidos' : 'inicio'); });
+window.addEventListener('popstate', function () { if (E.atual && telaLogada() && E.tela !== 'inicio') irPara(E.tela === 'retido' ? 'retidos' : E.tela === 'carro' && DOC.aberto ? 'carro' : 'inicio'); });
 function irPara(tela, ok) {
   guardarVoltar(tela);
+  docFecharDocumento();
+  // "Os documentos saíram" já foi lido: some ao deixar a tela do carro.
+  if (E.tela === 'carro' && tela !== 'carro') { DOC.busca = null; if (DOC.rec && DOC.rec.saiu) { DOC.rec.saiu = ''; docGravar(DOC.rec).catch(function () { }); } }
   E.tela = tela; E.erro = ''; E.ok = ok || ''; E.ajuda = false; E.ocupado = false; E.matricula = null; E.prova = null;
   if (tela === 'avisos') { if (E.avisos && E.avisos.lista) marcarAvisosVistos(); else buscarAvisos(); }
   if (tela === 'inicio' && !E.avisos) buscarAvisos();
@@ -1653,6 +1658,7 @@ function irPara(tela, ok) {
   if (tela !== 'avisos') delete E.avisosNovosAntes;
   if (tela === 'envio') lerEnvio();
   if (tela === 'inicio' || tela === 'avisos') prepararNotificacao();
+  if (tela === 'inicio' || tela === 'carro') prepararDocumentos(tela === 'carro');
   // Quem tocou na notificação antes de entrar vai ao destino assim que o Início abre.
   if (tela === 'inicio' && NOTIF.abrir) setTimeout(abrirAvisoPendente, 0);
   if (tela === 'perfil') { E.saude = null; lerSaude(); }
@@ -2001,6 +2007,12 @@ document.addEventListener('click', function (ev) {
   if (a === 'irEntrar') { E.memoria = null; return irPara('entrar'); }
   // O cartão de "Sistemas completos" abre o sistema inteiro; o Acesso rápido da Operação segue no app de campo.
   if (a === 'abrirModulo') return abrirModulo(+b.getAttribute('data-i'), undefined, true);
+  if (a === 'verCarro') return irPara('carro');
+  if (a === 'abrirDocumento') return abrirDocumento(b.getAttribute('data-tipo'));
+  if (a === 'fecharDocumento') return irPara('carro');
+  if (a === 'compartilharPdf') return compartilharDocumento();
+  if (a === 'outroCarro') { DOC.busca = ''; desenhar(); var pc = $('placaDoCarro'); if (pc) pc.focus(); return; }
+  if (a === 'escolherCarro') return escolherCarro(b.getAttribute('data-placa'));
   if (a === 'atalho') return abrirAtalho(b.getAttribute('data-bloco'), b.getAttribute('data-atalho'));
   if (a === 'aceitarTermo') return aceitarTermo();
   if (a === 'enviarBloco') return enviarBloco(b.getAttribute('data-bloco'), 'Enviar agora');
