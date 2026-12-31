@@ -152,6 +152,15 @@
   .app-acordadas { margin-top: 10px; font-size: 13px; color: var(--tinta-fraca); }
   .app-acordadas summary { cursor: pointer; }
   .app-acordadas ul { margin: 6px 0 0; padding-left: 18px; }
+  /* 830: os documentos do carro */
+  .app-carro, .app-documento { display: flex; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+  .app-carro { flex-direction: column; gap: 4px; }
+  .app-documento { align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+  .app-documento:disabled { cursor: default; }
+  .app-documento-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .app-documento .selo { margin-top: 0; white-space: nowrap; }
+  .app-documento-pagina { display: block; width: 100%; height: auto; margin: 0 0 10px; border: 1px solid var(--linha); border-radius: 8px; }
+  a.btn { display: block; box-sizing: border-box; text-align: center; text-decoration: none; }
 </style>
 </head>
 <body>
@@ -206,6 +215,7 @@
 <script src="blocos/indice.js"></script>
 <script src="casca.js"></script>
 <script src="notificacao.js"></script>
+<script src="documentos.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

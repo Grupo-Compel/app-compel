@@ -4537,6 +4537,83 @@ TESTES.T148_voltar_com_so_escolha_ou_foto_pergunta = async function () {
     }
   };
 
+/* 830: o documento e os laudos do carro. O servidor da Frota (mesmo endereço do login, /frota/api/app) é imitado; placas inventadas. */
+var DOCS_830 = [
+  { tipo: 'crlv', rotulo: 'CRLV 2026', validade: '2027-06-30', situacao: 'EM_DIA', versao: 'v1', temArquivo: true },
+  { tipo: 'diel', rotulo: 'Laudo dielétrico', validade: '2027-03-15', situacao: 'EM_DIA', versao: 'v1', temArquivo: true },
+  { tipo: 'mec', rotulo: 'Laudo mecânico', validade: null, situacao: 'SEM_REGISTRO', versao: 'v0', temArquivo: false },
+  { tipo: 'acus', rotulo: 'Laudo acústico', validade: '2026-01-02', situacao: 'VENCIDO', versao: 'v1', temArquivo: true }];
+function frota830(F) {
+  return async function (ctx) {
+    await ctx.route('https://login.teste.invalid/frota/api/app', function (r) {
+      var c = JSON.parse(r.request().postData() || '{}'), resp;
+      F.pedidos.push(c);
+      if (F.desligado) resp = { ok: false, recusa: true, erro: 'Os documentos do carro não estão disponíveis no App.' };
+      else if (c.acao === 'frota_listar_documentos_do_carro') resp = { ok: true, placa: c.placa || F.placa, origem: F.origem || 'hoje', conferidoEm: new Date().toISOString(), documentos: DOCS_830, carrosDaBase: [{ placa: 'TST1A23', tipo: 'Caminhonete' }, { placa: 'TST4B56', tipo: 'Caminhão cesto' }] };
+      else resp = { ok: true, placa: c.placa, tipo: c.tipo, versao: 'v1', paginas: [c.tipo === 'diel' ? { mime: 'application/pdf', base64: Buffer.from('%PDF-1.4 inventado').toString('base64') } : { mime: 'image/png', base64: F.pagina }] };
+      r.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(resp) }).catch(function () { });
+    });
+  };
+}
+async function paginaInventada830() {
+  var ctx = await navegador.newContext({ viewport: { width: 600, height: 420 } }), p = await ctx.newPage();
+  await p.setContent('<body style="font:22px monospace;padding:30px;background:#fff"><p>CERTIFICADO DE REGISTRO E<br>LICENCIAMENTO DE VEÍCULO</p><p>PLACA ...... TST1A23<br>EXERCÍCIO .. 2026<br>PROPRIETÁRIO EMPRESA DE EXEMPLO</p><p style="font:700 60px sans-serif;color:#c99">EXEMPLO</p></body>');
+  var b = await p.screenshot(); await ctx.close(); return b.toString('base64');
+}
+async function foto830(p, nome) {
+  if (!process.env.CAPTURAS) return;
+  // Janela na altura da página: na captura de página inteira a barra de baixo, que é fixa, cobre o meio.
+  await p.setViewportSize({ width: 375, height: 812 });
+  var alto = await p.evaluate(function () { window.scrollTo(0, 0); return document.documentElement.scrollHeight; });
+  await p.setViewportSize({ width: 375, height: Math.max(812, alto) });
+  await p.screenshot({ path: path.join(process.env.CAPTURAS, '830_' + nome + '_375.png') });
+  await p.setViewportSize({ width: 375, height: 812 });
+}
+
+TESTES.T149_documentos_do_carro_com_a_chave_desligada_nao_aparecem = async function () {
+  var F = { pedidos: [], desligado: true }, x = loginComAna(), a = await abrir(x.L, { antes: frota830(F) }), p = a.page;
+  await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await p.waitForFunction(function () { return E.tela === 'inicio' && DOC.conferidaEm === 0 && !DOC.fila; });
+  await p.waitForTimeout(800);
+  afirmar(F.pedidos.length >= 1, 'perguntou ao servidor');
+  afirmar((await p.$('#cartaoCarro')) === null, 'chave desligada não aparece');
+  await a.ctx.close();
+};
+
+TESTES.T150_documentos_do_carro_baixa_abre_sem_sinal_e_troca_de_carro = async function () {
+  var F = { pedidos: [], placa: 'TST1A23', pagina: await paginaInventada830() }, x = loginComAna(), a = await abrir(x.L, { antes: frota830(F), largura: 375 }), p = a.page;
+  await entrarCpf(p, formatado(x.cpf), 'senha-da-ana');
+  await esperarTexto(p, 'No celular, abre sem internet');
+  await foto830(p, '1_inicio');
+  await p.click('#cartaoCarro'); await esperarTexto(p, 'Guardado neste celular');
+  afirmar((await texto(p)).indexOf('baixado hoje às') >= 0, 'mostra a data em que baixou');
+  var larga = await p.evaluate(function () { return document.documentElement.scrollWidth - document.documentElement.clientWidth; });
+  afirmar(larga <= 0, 'passa da largura: ' + larga);
+  await foto830(p, '2_lista');
+
+  await a.ctx.setOffline(true); await p.evaluate(function () { window.dispatchEvent(new Event('offline')); });
+  await p.click('[data-acao="abrirDocumento"][data-tipo="crlv"]'); await p.waitForSelector('img.app-documento-pagina');
+  await p.waitForFunction(function () { var i = document.querySelector('img.app-documento-pagina'); return i.complete && i.naturalWidth > 0; });
+  await foto830(p, '3_documento_sem_sinal');
+  await p.goBack(); await esperarTexto(p, 'Guardado neste celular');
+  await p.click('[data-acao="abrirDocumento"][data-tipo="diel"]'); await p.waitForSelector('#abrirPdf');
+  afirmar((await p.getAttribute('#abrirPdf', 'href')).indexOf('blob:') === 0, 'o PDF abre do que está no celular');
+  await p.click('[data-acao="fecharDocumento"]');
+  await p.click('[data-acao="outroCarro"]'); await p.fill('#placaDoCarro', 'TST4');
+  await foto830(p, '4_outro_carro_sem_sinal');
+
+  F.placa = 'TST4B56'; F.origem = 'ontem';
+  await a.ctx.setOffline(false); await p.evaluate(function () { window.dispatchEvent(new Event('online')); });
+  await esperarTexto(p, 'saíram deste celular');
+  await p.waitForFunction(function () { return !Object.keys(DOC.baixando).length && Object.keys(DOC.rec.copias).length === 3; });
+  afirmar(await p.evaluate(function () { return docBanco.listar('copias').then(function (l) { return l.length === 3 && l.every(function (c) { return c.id.indexOf('|TST4B56|') > 0; }); }); }), 'só ficam os do carro novo');
+  await foto830(p, '5_trocou_de_carro');
+
+  await p.click('[data-aba="perfil"]'); p.on('dialog', function (d) { d.accept(); });
+  await p.click('[data-acao="esquecer"]'); await esperarTexto(p, 'Seus dados saíram deste celular');
+  afirmar(await p.evaluate(function () { return Promise.all([docBanco.listar('copias'), docBanco.listar('carros')]).then(function (v) { return v[0].length + v[1].length === 0; }); }), 'tirar os dados apaga os documentos');
+  await a.ctx.close();
+};
+
 var ESPERANDO = { T19_nenhum_texto_no_vermelho_da_marca: 'o texto vermelho da folha do Núcleo em --vermelho-forte' };
 
 (async function () {
