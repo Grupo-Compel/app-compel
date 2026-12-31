@@ -1752,7 +1752,10 @@ function agIrPara(iso) {
 /* ---------- a tela ---------- */
 function agTitulo() {
   var A = E.agenda, i = agDom(A.ancora), f = agSoma(i, 6);
-  return agData(i).getDate() + ' a ' + agData(f).getDate() + ' de ' + AG_MESES[agData(f).getMonth()] + ' de ' + agData(f).getFullYear();
+  var de = agData(i), ate = agData(f), ini = String(de.getDate());
+  // Semana que atravessa o mês (ou o ano) diz o mês (e o ano) das duas pontas: "27 a 2 de janeiro de 2027" lia como janeiro.
+  if (de.getMonth() !== ate.getMonth()) ini += ' de ' + AG_MESES[de.getMonth()] + (de.getFullYear() !== ate.getFullYear() ? ' de ' + de.getFullYear() : '');
+  return ini + ' a ' + ate.getDate() + ' de ' + AG_MESES[ate.getMonth()] + ' de ' + ate.getFullYear();
 }
 function agChip(it, semHora) {
   var A = E.agenda, feita = it.feita === true, h = (it.hora && !semHora) ? it.hora + ' ' : '';
