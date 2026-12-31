@@ -245,6 +245,8 @@ function telaCorrecoes() {
   h += l.map(function (i) {
     var esperando = corMinhasEsperando().filter(function (x) { return x.item === i.id; }).length;
     return '<button type="button" class="cartao app-carro app-correcao" data-acao="verCorrecao" data-id="' + esc(i.id) + '"><b class="app-titulo">' + esc(i.titulo) + '</b>' +
+      // O título repete entre os itens da mesma notificação: quem separa é o que fazer.
+      '<span class="app-texto">' + esc(i.oQueFazer) + '</span>' +
       '<span class="app-texto">' + corLegenda(i) + '</span>' +
       (i.situacao === 'devolvido' && i.motivoDaDevolucao ? '<span class="app-texto">Devolvido: ' + esc(i.motivoDaDevolucao) + '</span>' : '') +
       (esperando ? '<span class="app-data">' + corPlural(esperando, 'foto neste celular', 'fotos neste celular') + '</span>' : '') +
