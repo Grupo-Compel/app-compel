@@ -143,10 +143,13 @@ function segAtualizarPacote(ctx) {
         if (meu && v[1] && Date.now() - new Date(v[1]).getTime() < SEG_PACOTE_MINUTOS * 60000) return null;
         return ctx.postar({ acao: 'pacote', sessao: sessao, versaoQueTenho: meu && atual.versao || '' }).then(function (p) {
           if (p && p.ok && !p.igual) {
-            var q = Object.assign({}, segSoOMeuProblema(p, mat), { problemasDe: mat });
+            var q = Object.assign({}, segSoOMeuProblema(p, mat), { problemasDe: mat, confirmadoEm: new Date().toISOString() });
             return segGravarConfig('pacote', q).then(function () { return segGravarConfig('pacoteEm', new Date().toISOString()); });
           }
-          if (p && p.ok && p.igual) return segGravarConfig('pacoteEm', new Date().toISOString());
+          // "Igual" também é notícia de agora: o que o pacote conta do mês e de hoje continua valendo (tela.js, pacoteAindaDe).
+          if (p && p.ok && p.igual) return segConfig('pacote').then(function (q) {
+            return q ? segGravarConfig('pacote', Object.assign({}, q, { confirmadoEm: new Date().toISOString() })) : null;
+          }).then(function () { return segGravarConfig('pacoteEm', new Date().toISOString()); });
           return null;
         });
       });

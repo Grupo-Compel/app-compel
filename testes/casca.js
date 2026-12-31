@@ -4537,6 +4537,133 @@ TESTES.T148_voltar_com_so_escolha_ou_foto_pergunta = async function () {
     }
   };
 
+/* 830: o documento e os laudos do carro. O servidor da Frota (mesmo endereço do login, /frota/api/app) é imitado; placas inventadas. */
+var DOCS_830 = [
+  { tipo: 'crlv', rotulo: 'CRLV 2026', validade: '2027-06-30', situacao: 'EM_DIA', versao: 'v1', temArquivo: true },
+  { tipo: 'diel', rotulo: 'Laudo dielétrico', validade: '2027-03-15', situacao: 'EM_DIA', versao: 'v1', temArquivo: true },
+  { tipo: 'mec', rotulo: 'Laudo mecânico', validade: null, situacao: 'SEM_REGISTRO', versao: 'v0', temArquivo: false },
+  { tipo: 'acus', rotulo: 'Laudo acústico', validade: '2026-01-02', situacao: 'VENCIDO', versao: 'v1', temArquivo: true }];
+function frota830(F) {
+  return async function (ctx) {
+    await ctx.route('https://login.teste.invalid/frota/api/app', function (r) {
+      var c = JSON.parse(r.request().postData() || '{}'), resp;
+      F.pedidos.push(c);
+      if (F.desligado) resp = { ok: false, recusa: true, erro: 'Os documentos do carro não estão disponíveis no App.' };
+      else if (c.acao === 'frota_listar_documentos_do_carro') resp = { ok: true, placa: c.placa || F.placa, origem: c.placa ? 'escolhido' : F.origem || 'hoje', conferidoEm: new Date().toISOString(), documentos: DOCS_830, carrosDaBase: [{ placa: 'TST1A23', tipo: 'Caminhonete' }, { placa: 'TST4B56', tipo: 'Caminhão cesto' }] };
+      else resp = { ok: true, placa: c.placa, tipo: c.tipo, versao: 'v1', paginas: [c.tipo === 'diel' ? { mime: 'application/pdf', base64: Buffer.from('%PDF-1.4 inventado').toString('base64') } : { mime: 'image/png', base64: F.pagina }] };
+      r.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(resp) }).catch(function () { });
+    });
+  };
+}
+async function paginaInventada830() {
+  var ctx = await navegador.newContext({ viewport: { width: 600, height: 420 } }), p = await ctx.newPage();
+  await p.setContent('<body style="font:22px monospace;padding:30px;background:#fff"><p>CERTIFICADO DE REGISTRO E<br>LICENCIAMENTO DE VEÍCULO</p><p>PLACA ...... TST1A23<br>EXERCÍCIO .. 2026<br>PROPRIETÁRIO EMPRESA DE EXEMPLO</p><p style="font:700 60px sans-serif;color:#c99">EXEMPLO</p></body>');
+  var b = await p.screenshot(); await ctx.close(); return b.toString('base64');
+}
+async function foto830(p, nome) {
+  if (!process.env.CAPTURAS) return;
+  // Janela na altura da página: na captura de página inteira a barra de baixo, que é fixa, cobre o meio.
+  await p.setViewportSize({ width: 375, height: 812 });
+  var alto = await p.evaluate(function () { window.scrollTo(0, 0); return document.documentElement.scrollHeight; });
+  await p.setViewportSize({ width: 375, height: Math.max(812, alto) });
+  await p.screenshot({ path: path.join(process.env.CAPTURAS, '830_' + nome + '_375.png') });
+  await p.setViewportSize({ width: 375, height: 812 });
+}
+
+TESTES.T149_documentos_do_carro_com_a_chave_desligada_nao_aparecem = async function () {
+  var F = { pedidos: [], desligado: true }, x = loginComAna(), a = await abrir(x.L, { antes: frota830(F) }), p = a.page;
+  await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await p.waitForFunction(function () { return E.tela === 'inicio' && DOC.conferidaEm === 0 && !DOC.fila; });
+  await p.waitForTimeout(800);
+  afirmar(F.pedidos.length >= 1, 'perguntou ao servidor');
+  afirmar((await p.$('#cartaoCarro')) === null, 'chave desligada não aparece');
+  await a.ctx.close();
+};
+
+TESTES.T150_documentos_do_carro_baixa_abre_sem_sinal_e_troca_de_carro = async function () {
+  var F = { pedidos: [], placa: 'TST1A23', pagina: await paginaInventada830() }, x = loginComAna(), a = await abrir(x.L, { antes: frota830(F), largura: 375 }), p = a.page;
+  await entrarCpf(p, formatado(x.cpf), 'senha-da-ana');
+  await esperarTexto(p, 'No celular, abre sem internet');
+  await foto830(p, '1_inicio');
+  await p.click('#cartaoCarro'); await esperarTexto(p, 'Guardado neste celular');
+  afirmar((await texto(p)).indexOf('baixado hoje às') >= 0, 'mostra a data em que baixou');
+  var larga = await p.evaluate(function () { return document.documentElement.scrollWidth - document.documentElement.clientWidth; });
+  afirmar(larga <= 0, 'passa da largura: ' + larga);
+  await foto830(p, '2_lista');
+
+  await a.ctx.setOffline(true); await p.evaluate(function () { window.dispatchEvent(new Event('offline')); });
+  await p.click('[data-acao="abrirDocumento"][data-tipo="crlv"]'); await p.waitForSelector('img.app-documento-pagina');
+  await p.waitForFunction(function () { var i = document.querySelector('img.app-documento-pagina'); return i.complete && i.naturalWidth > 0; });
+  await foto830(p, '3_documento_sem_sinal');
+  await p.goBack(); await esperarTexto(p, 'Guardado neste celular');
+  await p.click('[data-acao="abrirDocumento"][data-tipo="diel"]'); await p.waitForSelector('#abrirPdf');
+  afirmar((await p.getAttribute('#abrirPdf', 'href')).indexOf('blob:') === 0, 'o PDF abre do que está no celular');
+  await p.click('[data-acao="fecharDocumento"]');
+  await p.click('[data-acao="abrirDocumento"][data-tipo="acus"]'); await p.waitForSelector('img.app-documento-pagina');
+  afirmar((await texto(p, '#tarja')).indexOf('VENCIDO em 02/01/2026') >= 0, 'o vencido abre com a tarja');
+  await p.waitForFunction(function () { var i = document.querySelector('img.app-documento-pagina'); return i.complete && i.naturalWidth > 0; });
+  await foto830(p, '6_vencido');
+  await p.click('[data-acao="fecharDocumento"]');
+  await p.click('[data-acao="outroCarro"]'); await p.fill('#placaDoCarro', 'TST4');
+  await foto830(p, '4_outro_carro_sem_sinal');
+
+  F.placa = 'TST4B56'; F.origem = 'ontem';
+  await a.ctx.setOffline(false); await p.evaluate(function () { window.dispatchEvent(new Event('online')); });
+  await esperarTexto(p, 'saíram deste celular');
+  await p.waitForFunction(function () { return !Object.keys(DOC.baixando).length && Object.keys(DOC.rec.copias).length === 3; });
+  afirmar(await p.evaluate(function () { return docBanco.listar('copias').then(function (l) { return l.length === 3 && l.every(function (c) { return c.id.indexOf('|TST4B56|') > 0; }); }); }), 'só ficam os do carro novo');
+  await foto830(p, '5_trocou_de_carro');
+  await p.click('[data-acao="outroCarro"]'); await p.fill('#placaDoCarro', 'TST1');
+  await p.click('[data-acao="escolherCarro"][data-placa="TST1A23"]'); await esperarTexto(p, 'Você escolheu este carro às');
+  await p.waitForFunction(function () { return !Object.keys(DOC.baixando).length && Object.keys(DOC.rec.copias).length === 3; });
+  afirmar((await p.$('#carroDeOntem')) === null && (await p.$('#carroMudou')) === null, 'quem escolheu não vê carro de ontem');
+  await foto830(p, '7_escolheu');
+
+  await p.click('[data-aba="perfil"]'); p.on('dialog', function (d) { d.accept(); });
+  await p.click('[data-acao="esquecer"]'); await esperarTexto(p, 'Seus dados saíram deste celular');
+  afirmar(await p.evaluate(function () { return Promise.all([docBanco.listar('copias'), docBanco.listar('carros')]).then(function (v) { return v[0].length + v[1].length === 0; }); }), 'tirar os dados apaga os documentos');
+  await a.ctx.close();
+};
+
+/* ---------- a virada do ano (31/12/2026 para 01/01/2027) ---------- */
+TESTES.T151_virada_a_semana_da_agenda_que_comeca_em_dezembro = async function () {
+  var x = loginComAna(); x.L.hoje = '2026-12-31';
+  var a = await abrir(x.L, { largura: 360, relogio: '2026-12-31T12:00:00-03:00' }), p = a.page;
+  x.L.hojeAgenda = '2026-12-31';
+  x.L.agendaItens = [{ id: 'T1', data: '2027-01-01', hora: '', tipo: 'TAREFA', titulo: 'Tarefa de janeiro', feita: false }];
+  await entrarCpf(p, x.cpf, 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
+  await p.click('[data-aba="agenda"]'); await p.waitForSelector('.n-ag-faixa');
+  await p.click('.n-ag-fdia[data-iso="2027-01-01"]'); await esperarTexto(p, 'Tarefa de janeiro');
+  var titulo = await texto(p, '#agTitulo');
+  afirmar(titulo === '27 de dezembro de 2026 a 2 de janeiro de 2027', 'o título da semana que atravessa o ano: ' + titulo);
+  afirmar(await p.evaluate(function () { return document.documentElement.scrollWidth; }) <= 360, 'o título passa da largura do celular');
+  await p.click('[data-acao="agProx"]'); await esperarTexto(p, '3 a 9 de janeiro de 2027');
+  await p.evaluate(function () { agIrPara('2027-01-31'); }); await esperarTexto(p, '31 de janeiro a 6 de fevereiro de 2027');
+  await a.ctx.close();
+};
+
+TESTES.T152_virada_o_cartao_do_Inicio_nao_mostra_o_hoje_de_ontem = async function () {
+  var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
+  var x = loginComAna({ modulos: [SEG], fuso: 'America/Sao_Paulo' }); x.L.hoje = '2026-12-31';
+  var a = await abrir(x.L, { relogio: '2026-12-31T22:00:00-03:00' }), p = a.page;
+  await entrarCpf(p, x.cpf, 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+  // O que o bloco mandou às 22h de 31/12 (em UTC já é 01/01).
+  await p.evaluate(function () {
+    E.resumos = { seguranca: { 99901: { itens: { inicio: { linha: '1 de 1 hoje · 2 vencida(s)', progresso: 1 } }, em: new Date().toISOString() } } };
+    desenhar(); return cascaGravar('resumos', E.resumos);
+  });
+  var cartao = '[data-atalho="inicio"][data-bloco="seguranca"]';
+  afirmar((await texto(p, cartao)).indexOf('1 de 1 hoje · 2 vencida(s)') >= 0, 'no mesmo dia o cartão mostra o que o bloco mandou: ' + await texto(p, cartao));
+  await p.clock.setSystemTime(new Date('2027-01-01T07:00:00-03:00'));
+  await p.reload(); await p.waitForSelector('#senha');
+  if (await p.$('#cpf')) await p.fill('#cpf', x.cpf);
+  await p.fill('#senha', 'senha-da-ana'); await p.keyboard.press('Enter');
+  await p.waitForSelector(cartao);
+  var texto1 = await texto(p, cartao);
+  afirmar(texto1.indexOf('hoje') < 0 && !(await p.$(cartao + ' .app-atalho-barra')), 'o "1 de 1 hoje" é de ontem: ' + texto1);
+  afirmar(texto1.indexOf('2 vencida(s)') >= 0, 'o que não é do dia continua: ' + texto1);
+  await a.ctx.close();
+};
+
 /* ---------- 840: a foto da correção ----------
    O servidor das Notificações (mesmo endereço do login, /notificacoes/api/app) é imitado. Itens e veículos inventados. */
 function itens840() {
