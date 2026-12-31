@@ -1,8 +1,9 @@
 {
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
-    { "titulo": "Segurança 0.10.1 · 31/12/2026", "itens": [
-      "Registro recusado não conta mais como feito nem na meta. A lista de envio mostra até quando ele fica no celular, e, se você já fez de novo, não precisa mandar outra vez." ] },
+    { "titulo": "Segurança 0.10.2 · 31/12/2026", "itens": [
+      "Registro recusado não conta mais como feito nem na meta. A lista de envio mostra até quando ele fica no celular, e, se você já fez de novo, não precisa mandar outra vez.",
+      "Sem sinal na virada do dia ou do mês, a meta de inspeções e os \"checklists de hoje\" não mostram mais os números antigos." ] },
     { "titulo": "Segurança 0.10.0 · 30/12/2026", "itens": [
       "O checklist do carro aparece para todos: quem dirige vê o cartão do carro; os demais usam \"Vou dirigir hoje\".",
       "No checklist do carro, o km do painel e a foto do veículo passaram a ser obrigatórios. Se não der, marque \"O painel não mostra o km\" ou \"Não consigo tirar foto agora\" e diga o motivo.",

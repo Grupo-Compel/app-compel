@@ -12,7 +12,7 @@ function reg(tipo, estado) {
 var caixa = { S: { pacote: { feitasNoMes: { sqp: 2 } }, registros: [], pessoa: { matricula: '1' } }, SEG_DIAS_GUARDADOS: 35, h: String,
   hoje: function () { return '2026-12-30'; }, TITULOS: { epi: 'EPI', luvas: 'Luvas', sqp: 'SQP', veicular: 'Veicular' } };
 vm.createContext(caixa);
-vm.runInContext(['valeu', 'itemDoDia', 'jaRefeito', 'sqpNoMes', 'feitoHoje', 'luvasNaSemana', 'telaMeus', 'saiDoCelularEm', 'telaFila'].map(funcao).join('\n'), caixa);
+vm.runInContext(['valeu', 'itemDoDia', 'jaRefeito', 'pacoteAindaDe', 'sqpNoMes', 'feitoHoje', 'luvasNaSemana', 'telaMeus', 'saiDoCelularEm', 'telaFila'].map(funcao).join('\n'), caixa);
 
 caixa.S.registros = [reg('epi', 'recusado'), reg('luvas', 'recusado'), reg('sqp', 'recusado'), reg('veicular', 'recusado')];
 afirmar(!caixa.feitoHoje('epi', '1') && !caixa.feitoHoje('veicular', '1'), 'recusado não conta como feito hoje');
