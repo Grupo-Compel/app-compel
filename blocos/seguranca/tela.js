@@ -127,9 +127,11 @@ function avisarAtalhos() {
    App §2 e §10, decidido pelo Dalton em 12/11/2026): "1 de 3 hoje" com a barrinha, a meta das inspeções e as vencidas.
    As contas são as mesmas da tela de início deste bloco, para o cartão e a tela nunca dizerem números diferentes. Vai a
    cada leitura do banco (a de 20 em 20 s incluída), só quando mudou, e ao sair do bloco. Casca sem a função: nada. */
+/* O recusado pelo servidor não chegou a lugar nenhum: não é "feito" nem conta em meta, até subir pelo "Mandar de novo". */
+function valeu(r) { return r.estado !== 'recusado'; }
 function sqpNoMes() {
   var p = S.pacote || {}, mes = hoje().slice(0, 7);
-  return (p.feitasNoMes && p.feitasNoMes.sqp || 0) + S.registros.filter(function (r) { return r.tipo === 'sqp' && r.estado !== 'enviado' && r.dia.slice(0, 7) === mes; }).length;
+  return (p.feitasNoMes && p.feitasNoMes.sqp || 0) + S.registros.filter(function (r) { return r.tipo === 'sqp' && r.estado !== 'enviado' && valeu(r) && r.dia.slice(0, 7) === mes; }).length;
 }
 function contaDasIrregularidades() {
   var l = listaDeIrregularidades();
@@ -216,7 +218,7 @@ function exigencias(funcao, matricula) {
 }
 function normalizar(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); }
 function feitoHoje(tipo, matricula) {
-  return S.registros.filter(function (r) { return r.tipo === tipo && r.dia === hoje() && String(r.carimbo.emNomeDe.matricula) === String(matricula); })[0];
+  return S.registros.filter(function (r) { return r.tipo === tipo && valeu(r) && r.dia === hoje() && String(r.carimbo.emNomeDe.matricula) === String(matricula); })[0];
 }
 function devidosHoje(matricula, funcao) {
   var e = exigencias(funcao, matricula), l = [];
@@ -227,7 +229,7 @@ function devidosHoje(matricula, funcao) {
 }
 function luvasNaSemana(mat) {
   var d = new Date(hoje() + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); var seg = d.toISOString().slice(0, 10);
-  return S.registros.some(function (r) { return r.tipo === 'luvas' && r.dia >= seg && String(r.carimbo.emNomeDe.matricula) === String(mat); });
+  return S.registros.some(function (r) { return r.tipo === 'luvas' && valeu(r) && r.dia >= seg && String(r.carimbo.emNomeDe.matricula) === String(mat); });
 }
 
 /* ---------- desenhar ---------- */
@@ -1548,16 +1550,21 @@ function telaEquipe() {
 
 /* ---------- meus dados e fila ---------- */
 function telaMeus() {
-  var mes = hoje().slice(0, 7), meus = S.registros.filter(function (r) { return r.dia.slice(0, 7) === mes && String(r.carimbo.emNomeDe.matricula) === String(S.pessoa.matricula); });
+  var mes = hoje().slice(0, 7), meus = S.registros.filter(function (r) { return valeu(r) && r.dia.slice(0, 7) === mes && String(r.carimbo.emNomeDe.matricula) === String(S.pessoa.matricula); });
   var conta = function (t) { return meus.filter(function (r) { return r.tipo === t; }).length; };
   return '<div class="cartao"><b>Neste mês, neste celular</b><p>Checklists de EPI/EPC: <b>' + conta('epi') + '</b><br>Testes de luvas: <b>' + conta('luvas') + '</b><br>Checklists veiculares: <b>' + conta('veicular') + '</b><br>Relatos de acidente ou quase acidente: <b>' + conta('relato') + '</b></p><p class="seg-sub">Sem percentual de propósito: o número que vale para a Campanha é o do seu extrato, na área pessoal.</p></div>';
+}
+/* O recusado é apagado do celular depois de SEG_DIAS_GUARDADOS (envio.js, segLimparVelhos): a pessoa precisa saber o dia. */
+function saiDoCelularEm(r) {
+  var d = new Date(Date.parse(r.guardadoEm) + SEG_DIAS_GUARDADOS * 86400000);
+  return isNaN(d) ? '' : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 function telaFila() {
   var l = S.registros.filter(function (r) { return r.estado !== 'enviado'; });
   if (!l.length) return '<div class="aviso ok">Nada esperando: tudo o que foi feito neste celular já subiu.</div>';
   /* O recusado tem "mandar de novo": a recusa é da regra (perfil, base, documento), e quando a regra muda — o acesso
      chega, a lista é gerada — o mesmo registro passa. */
-  return l.map(function (r) { return '<div class="cartao seg-item"><b>' + h(TITULOS[r.tipo]) + '</b> · ' + h(r.carimbo.emNomeDe.nome || r.carimbo.emNomeDe.matricula) + '<small class="seg-sub">' + h(r.dia) + ' · ' + (r.estado === 'recusado' ? 'RECUSADO: ' + h(r.ultimoErro) : 'esperando sinal' + (r.ultimoErro ? ' (' + h(r.ultimoErro) + ')' : '')) + '</small>' +
+  return l.map(function (r) { return '<div class="cartao seg-item"><b>' + h(TITULOS[r.tipo]) + '</b> · ' + h(r.carimbo.emNomeDe.nome || r.carimbo.emNomeDe.matricula) + '<small class="seg-sub">' + h(r.dia) + ' · ' + (r.estado === 'recusado' ? 'RECUSADO: ' + h(r.ultimoErro) + ' · não conta como feito' + (saiDoCelularEm(r) ? ' · sai deste celular em ' + saiDoCelularEm(r) : '') : 'esperando sinal' + (r.ultimoErro ? ' (' + h(r.ultimoErro) + ')' : '')) + '</small>' +
     (r.estado === 'recusado' ? '<button type="button" class="btn secundario auto" data-acao="reenviar" data-id="' + h(r.id) + '">Mandar de novo</button>' : '') + '</div>'; }).join('') +
     '<button type="button" class="btn secundario" data-acao="enviarAgora">Enviar agora</button>';
 }
