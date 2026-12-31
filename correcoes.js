@@ -64,7 +64,8 @@ function corCarregar() {
   return Promise.all([corBanco.ler('listas', chave), corLerFila()]).then(function (v) {
     if (COR.de !== chave) return;
     COR.lista = v[0] || null;
-    corRedesenhar();
+    // Sem nada guardado, nada a mostrar: redesenhar à toa mexeria na tela de quem não tem item.
+    if (COR.lista || COR.envios.length) corRedesenhar();
   });
 }
 
@@ -173,7 +174,7 @@ function corBase64(blob) {
 function corEnviar() {
   if (COR.enviando) return COR.enviando;
   if (!comSinal() || !entradaValeHoje()) return Promise.resolve();
-  var presos = {}, semRede = false;
+  var presos = {}, semRede = false, mexeu = false;
   var tudo = corLerFila().then(function () {
     return COR.envios.filter(function (x) { return x.estado === 'esperando'; }).reduce(function (fila, x) {
       return fila.then(function () {
@@ -185,6 +186,7 @@ function corEnviar() {
           return corPostar(pedido, COR_ESPERA_DO_ENVIO_MS);
         }).then(function (r) {
           if (!E.pessoas[x.chave]) return null;
+          mexeu = true;
           if (r.ok === true) return corBanco.apagar('envios', x.id).then(function () { if (x.chave === COR.de) COR.conferidaEm = 0; });
           presos[x.chave + x.item] = true;
           if (r.recusa && r.permanente) x.estado = 'recusado';
@@ -194,7 +196,7 @@ function corEnviar() {
       });
     }, Promise.resolve());
   }).then(corLerFila).then(soltar, soltar);
-  function soltar() { COR.enviando = null; corRedesenhar(); }
+  function soltar() { COR.enviando = null; if (mexeu) corRedesenhar(); }
   COR.enviando = tudo;
   return tudo;
 }
