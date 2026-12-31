@@ -1232,7 +1232,7 @@ function telaInicio() {
     '<span class="app-relatar-inicio-icone" aria-hidden="true">' + esc(relatar.atalho.icone || '⚠️') + '</span><span><b>' + esc(relatar.atalho.nome) + '</b><small>Funciona sem sinal</small></span></button>';
   var mat = cascaMatricula(p.matricula), retidos = quantosRetidos();
   if (atalhos.length || retidos) h += '<p class="etiqueta n-secao">Acesso rápido</p><div class="app-atalhos" id="atalhos">' + (retidos ? atalhoDosRetidos(retidos) : '') + atalhos.map(function (x) {
-    var rb = ((E.resumos || {})[x.bloco.id] || {})[mat], r = rb && rb.itens && rb.itens[x.atalho.id];
+    var rb = ((E.resumos || {})[x.bloco.id] || {})[mat], r = resumoDoDia(rb && rb.itens && rb.itens[x.atalho.id], rb && rb.em, p);
     return '<button type="button" class="app-atalho" data-acao="atalho" data-bloco="' + esc(x.bloco.id) + '" data-atalho="' + esc(x.atalho.id) + '"' + (E.ocupado ? ' disabled' : '') + '>' +
       (r && r.numero ? '<span class="app-atalho-numero" aria-label="' + r.numero + ' pendente(s)">' + (r.numero > 99 ? '99+' : r.numero) + '</span>' : '') +
       (x.atalho.icone ? '<span class="app-atalho-icone" aria-hidden="true">' + esc(x.atalho.icone) + '</span>' : '') +
@@ -1257,6 +1257,12 @@ function telaInicio() {
       grupos.map(function (g) { return '<p class="etiqueta app-grupo">' + esc(g) + '</p>' + grade(porGrupo[g]); }).join('') + '</div>';
   } else if (!atalhos.length) h += '<div class="vazio" id="semModulos">Nenhum sistema liberado para você ainda.<br>Fale com o seu supervisor.</div>';
   return '<div class="conteudo">' + h + '</div>';
+}
+/* O resumo fica guardado até o bloco mandar outro (vale sem sinal). Passada a meia-noite, o que fala de "hoje" e a
+   barrinha são de ontem e saem; o resto (vencidas, pendentes) continua valendo. */
+function resumoDoDia(r, em, p) {
+  if (!r || !em || diaNoFuso(new Date(em), fusoDe(p)) === diaNoFuso(new Date(), fusoDe(p))) return r;
+  return { numero: r.numero, linha: String(r.linha || '').split(' · ').filter(function (t) { return !/ hoje$/.test(t); }).join(' · ') };
 }
 /* O atalho abre a tela do bloco direto no formulário: o contexto { abrir: id } vai no fragmento, que nunca sai do
    celular, e funciona sem sinal (o mesmo caminho do Casca.abrirBloco, desde a casca 1.7). Sem `de=`, de propósito: o

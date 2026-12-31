@@ -2,7 +2,8 @@
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
     { "titulo": "App 1.37.1 · 31/12/2026", "itens": [
-      "Na agenda, a semana que atravessa o mês ou o ano mostra o mês e o ano dos dois lados." ] },
+      "Na agenda, a semana que atravessa o mês ou o ano mostra o mês e o ano dos dois lados.",
+      "No Início, passada a meia-noite, o cartão não mostra mais o \"feito hoje\" de ontem." ] },
     { "titulo": "Segurança 0.10.0 · 30/12/2026", "itens": [
       "O checklist do carro aparece para todos: quem dirige vê o cartão do carro; os demais usam \"Vou dirigir hoje\".",
       "No checklist do carro, o km do painel e a foto do veículo passaram a ser obrigatórios. Se não der, marque \"O painel não mostra o km\" ou \"Não consigo tirar foto agora\" e diga o motivo.",
