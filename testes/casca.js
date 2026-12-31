@@ -4537,6 +4537,46 @@ TESTES.T148_voltar_com_so_escolha_ou_foto_pergunta = async function () {
     }
   };
 
+/* ---------- a virada do ano (31/12/2026 para 01/01/2027) ---------- */
+TESTES.T151_virada_a_semana_da_agenda_que_comeca_em_dezembro = async function () {
+  var x = loginComAna(); x.L.hoje = '2026-12-31';
+  var a = await abrir(x.L, { largura: 360, relogio: '2026-12-31T12:00:00-03:00' }), p = a.page;
+  x.L.hojeAgenda = '2026-12-31';
+  x.L.agendaItens = [{ id: 'T1', data: '2027-01-01', hora: '', tipo: 'TAREFA', titulo: 'Tarefa de janeiro', feita: false }];
+  await entrarCpf(p, x.cpf, 'senha-da-ana'); await esperarTexto(p, 'Olá, Ana');
+  await p.click('[data-aba="agenda"]'); await p.waitForSelector('.n-ag-faixa');
+  await p.click('.n-ag-fdia[data-iso="2027-01-01"]'); await esperarTexto(p, 'Tarefa de janeiro');
+  var titulo = await texto(p, '#agTitulo');
+  afirmar(titulo === '27 de dezembro de 2026 a 2 de janeiro de 2027', 'o título da semana que atravessa o ano: ' + titulo);
+  afirmar(await p.evaluate(function () { return document.documentElement.scrollWidth; }) <= 360, 'o título passa da largura do celular');
+  await p.click('[data-acao="agProx"]'); await esperarTexto(p, '3 a 9 de janeiro de 2027');
+  await p.evaluate(function () { agIrPara('2027-01-31'); }); await esperarTexto(p, '31 de janeiro a 6 de fevereiro de 2027');
+  await a.ctx.close();
+};
+
+TESTES.T152_virada_o_cartao_do_Inicio_nao_mostra_o_hoje_de_ontem = async function () {
+  var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'COLABORADOR', liberado: true };
+  var x = loginComAna({ modulos: [SEG], fuso: 'America/Sao_Paulo' }); x.L.hoje = '2026-12-31';
+  var a = await abrir(x.L, { relogio: '2026-12-31T22:00:00-03:00' }), p = a.page;
+  await entrarCpf(p, x.cpf, 'senha-da-ana'); await esperarTexto(p, 'Acesso rápido');
+  // O que o bloco mandou às 22h de 31/12 (em UTC já é 01/01).
+  await p.evaluate(function () {
+    E.resumos = { seguranca: { 99901: { itens: { inicio: { linha: '1 de 1 hoje · 2 vencida(s)', progresso: 1 } }, em: new Date().toISOString() } } };
+    desenhar(); return cascaGravar('resumos', E.resumos);
+  });
+  var cartao = '[data-atalho="inicio"][data-bloco="seguranca"]';
+  afirmar((await texto(p, cartao)).indexOf('1 de 1 hoje · 2 vencida(s)') >= 0, 'no mesmo dia o cartão mostra o que o bloco mandou: ' + await texto(p, cartao));
+  await p.clock.setSystemTime(new Date('2027-01-01T07:00:00-03:00'));
+  await p.reload(); await p.waitForSelector('#senha');
+  if (await p.$('#cpf')) await p.fill('#cpf', x.cpf);
+  await p.fill('#senha', 'senha-da-ana'); await p.keyboard.press('Enter');
+  await p.waitForSelector(cartao);
+  var texto1 = await texto(p, cartao);
+  afirmar(texto1.indexOf('hoje') < 0 && !(await p.$(cartao + ' .app-atalho-barra')), 'o "1 de 1 hoje" é de ontem: ' + texto1);
+  afirmar(texto1.indexOf('2 vencida(s)') >= 0, 'o que não é do dia continua: ' + texto1);
+  await a.ctx.close();
+};
+
 var ESPERANDO = { T19_nenhum_texto_no_vermelho_da_marca: 'o texto vermelho da folha do Núcleo em --vermelho-forte' };
 
 (async function () {
