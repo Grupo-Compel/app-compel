@@ -22,10 +22,17 @@ function novoId(p) { return p + '-' + Date.now().toString(36) + '-' + Math.rando
 /* O dia no fuso da BASE da pessoa, que a casca entrega desde a 1.7 (Casca.pessoa().fuso, o mesmo fuso que fecha a
    entrada do dia). Antes, era o fuso do celular: um celular do Rio levado a Dourados (UTC−4) mudava de dia uma hora
    antes, e o checklist das 23h30 caía no dia seguinte. O fuso do celular fica só para casca antiga, sem o campo. */
-function hoje() {
+function hoje() { return diaDaPessoa(new Date()); }
+function diaDaPessoa(d) {
   var f = S.pessoa && S.pessoa.fuso;
   if (!f) { try { f = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { f = 'America/Sao_Paulo'; } }
-  return diaNoFuso(new Date(), f);
+  return diaNoFuso(d, f);
+}
+/* O pacote guardado vale sem sinal, mas o que ele conta "do mês" (n = 7) e "de hoje" (n = 10) só vale no mês e no dia em
+   que o servidor falou. Pacote sem a data (guardado por versão anterior) vale como antes, até o próximo contato. */
+function pacoteAindaDe(n) {
+  var c = S.pacote && S.pacote.confirmadoEm;
+  return !c || diaDaPessoa(new Date(c)).slice(0, n) === hoje().slice(0, n);
 }
 function ehDe(perfis) { var p = S.pacote && S.pacote.pessoa && S.pacote.pessoa.perfil; return perfis.indexOf(p) >= 0; }
 /* A resposta da Blitz é guardada pelo NOME do item, e não pela posição: o pacote é relido a cada 20 s, e o item que o
@@ -129,7 +136,7 @@ function avisarAtalhos() {
    cada leitura do banco (a de 20 em 20 s incluída), só quando mudou, e ao sair do bloco. Casca sem a função: nada. */
 function sqpNoMes() {
   var p = S.pacote || {}, mes = hoje().slice(0, 7);
-  return (p.feitasNoMes && p.feitasNoMes.sqp || 0) + S.registros.filter(function (r) { return r.tipo === 'sqp' && r.estado !== 'enviado' && r.dia.slice(0, 7) === mes; }).length;
+  return (pacoteAindaDe(7) && p.feitasNoMes && p.feitasNoMes.sqp || 0) + S.registros.filter(function (r) { return r.tipo === 'sqp' && r.estado !== 'enviado' && r.dia.slice(0, 7) === mes; }).length;
 }
 function contaDasIrregularidades() {
   var l = listaDeIrregularidades();
@@ -367,8 +374,8 @@ function telaInicio() {
       tile('irregularidades', 'Irregularidades', irrV ? irrV + ' vencida(s)' : irrP ? irrP + ' pendente(s)' : 'nada pendente', '🚩', irrV ? 'ruim' : irrP ? 'pend' : '') +
       tile('relatos', 'Relatos', relPend ? relPend + ' sem confirmação' : 'tudo confirmado', '📋', relPend ? 'pend' : '') + '</div>';
     if (meta.sqp) html += '<div class="cartao seg-meta">' + anel(sqpMes, meta.sqp) + '<div><b>Sua meta do mês</b><br><span class="seg-sub">' + sqpMes + ' de ' + meta.sqp + ' inspeções SQP</span></div></div>';
-    var hojeBase = p.hoje || {}, n = Object.keys(hojeBase).length;
-    html += '<div class="cartao"><b>Checklists de hoje nas suas bases</b><p class="seg-sub">' + (n ? n + ' pessoa(s) já mandaram (até a última vez que o celular falou com o servidor).' : 'Nenhum checklist chegou ainda hoje.') + ' Quem não fez depende da equipe do dia, que vem da Operação.</p></div>';
+    var hojeBase = pacoteAindaDe(10) && p.hoje || {}, n = Object.keys(hojeBase).length;
+    html += '<div class="cartao"><b>Checklists de hoje nas suas bases</b><p class="seg-sub">' + (!pacoteAindaDe(10) ? 'O celular ainda não recebeu a lista de hoje.' : n ? n + ' pessoa(s) já mandaram (até a última vez que o celular falou com o servidor).' : 'Nenhum checklist chegou ainda hoje.') + ' Quem não fez depende da equipe do dia, que vem da Operação.</p></div>';
   }
   if (S.contexto || ehDe(['ENCARREGADO'])) html += '<button type="button" class="btn secundario" data-acao="equipe">Equipe do dia' + (S.contexto ? ' · ' + h(S.contexto.prefixo || '') : '') + '</button>';
   html += '<div class="cartao seg-meta">' + anel(feitos, dev.length) + '<div><b>Hoje</b><br><span class="seg-sub">' + feitos + ' de ' + dev.length + ' checklists da sua função</span></div></div>';
