@@ -426,12 +426,16 @@ function esqueciSenha() {
 
 /* Sair: a próxima pessoa entra. O que esta pessoa deixou guardado (o verificador, a sessão) continua, para ela entrar
    sem sinal amanhã e para a fila dos blocos subir com a sessão dela (FRONTEIRA §2.1). */
-function sair() { desligarNotificacao(false); E.atual = null; E.escolhida = null; E.erro = ''; E.ok = ''; E.avisos = null; E.relato = null; E.relatoGuardado = null; return gravarAtual().then(function () { irPara('entrar'); }); }
+function sair() { desligarNotificacao(false); corEsquecerNaMemoria(); E.atual = null; E.escolhida = null; E.erro = ''; E.ok = ''; E.avisos = null; E.relato = null; E.relatoGuardado = null; return gravarAtual().then(function () { irPara('entrar'); }); }
 /* Tirar a pessoa deste celular: o verificador e a sessão saem. Não desliga nada no Núcleo (a sessão vence sozinha em
    30 dias sem contato, ou é cortada pelo administrador). */
 function esquecerNesteCelular() {
   if (!E.atual) return;
   var quem = E.atual.chave;
+  return correcoesPorEnviar(quem).then(function (fotos) {
+  if (!E.atual || E.atual.chave !== quem) return null;
+  // A foto de correção não sobe depois: sai junto com os dados. Quem quer mandar desiste aqui.
+  if (fotos && !window.confirm((fotos === 1 ? 'Há 1 foto de correção' : 'Há ' + fotos + ' fotos de correção') + ' que não foi enviada. Se tirar agora os seus dados, ela é apagada. Tirar mesmo assim?')) return null;
   // O que falta enviar não se perde calado: a pessoa é avisada antes e pode desistir para enviar primeiro.
   return Promise.all(blocosQueEnviam().map(function (b) { return cascaPendentes(b.id); })).then(function (v) {
     var n = v.reduce(function (t, x) { return t + (+x || 0); }, 0), semConta = v.some(function (x) { return x === null; });
@@ -441,6 +445,7 @@ function esquecerNesteCelular() {
     // Sem a conta, a sessão de envio fica do mesmo jeito: na dúvida, há o que enviar.
     return tirarOsDados(n || (semConta ? 1 : 0));
   });
+  });
 }
 function tirarOsDados(faltam) {
   desligarNotificacao(true);
@@ -449,7 +454,7 @@ function tirarOsDados(faltam) {
   // O que falta enviar continua no banco do bloco (FRONTEIRA §5.5, cuidado 2); a sessão que o envia fica presa à saída.
   // O registro dos descartes também é da pessoa e sai com os dados dela (Revisão → App nº 6).
   var sessoes = faltam ? cascaMudarSaida(mat, { ate: Date.now() + CASCA_PRAZO_DA_SAIDA }) : Promise.all([cascaEsquecerSessoes(mat), cascaMudarSaida(mat, null)]);
-  return Promise.all([gravarPessoas(), gravarAtual(), sessoes, cascaEsquecerNosBlocos(mat), cascaEsquecerResumos(mat), cascaGravar('descartes', []), cascaEsquecerUso(chave)]).then(function () {
+  return Promise.all([gravarPessoas(), gravarAtual(), sessoes, cascaEsquecerNosBlocos(mat), cascaEsquecerResumos(mat), cascaGravar('descartes', []), cascaEsquecerUso(chave), correcoesEsquecer(chave)]).then(function () {
     irPara('entrar', 'Seus dados saíram deste celular.' + (faltam ? ' O que falta enviar sobe quando houver sinal.' : ''));
     if (faltam) blocosQueEnviam().forEach(function (b) { cascaPedirSegundoPlano(b.envia.etiqueta); });
     if (faltam) lerEnvio().then(function () { return enviarOQueEspera('dados tirados'); });
@@ -704,7 +709,7 @@ function exigirEntrada(peloCpf, msg, de) {
     guardarErro('pedirCpf' + (de ? ' em ' + de : '') + (seg !== null ? ' ' + seg + ' s depois do contato com o login' : '') + (msg ? ': ' + msg : ''));
     if (seg !== null && seg >= 0 && seg < 600) msg = (msg || 'Entre de novo com o seu CPF.') + ' Isso aconteceu logo depois de você entrar' + (de ? ' (' + de + ')' : '') + '. Se se repetir, avise a administração.';
   }
-  E.atual = null; E.avisos = null; E.escolhida = chave && E.pessoas[chave] ? chave : null;
+  corEsquecerNaMemoria(); E.atual = null; E.avisos = null; E.escolhida = chave && E.pessoas[chave] ? chave : null;
   if (peloCpf) armarMatriculaDesdeOInicio(null);
   return (peloCpf && chave ? marcarPedeCpf(chave) : Promise.resolve()).then(gravarAtual).then(function () { E.tela = 'entrar'; mostrarErro(peloCpf ? fraseDoCpf(msg) : msg); });
 }
@@ -1040,9 +1045,11 @@ function marcarAvisosVistos() {
    As telas usam as classes da folha do Núcleo (estilo/nucleo.css), as mesmas do App.html do Portal: a tela de
    entrada com a moldura vermelha e a marca quadrada, a barra grafite com a marca horizontal, a saudação, o rótulo
    "Seus sistemas" e os cartões .n-modulo. O que só o app tem leva o prefixo app- e mora no index.html. */
-var CODIGOS = { entrar: 'APP-01', primeiro: 'APP-02', trocar: 'APP-03', esqueci: 'APP-04', inicio: 'APP-05', avisos: 'APP-06', perfil: 'APP-07', envio: 'APP-08', termo: 'APP-09', relato: 'APP-10', agenda: 'APP-12', retidos: 'APP-13', retido: 'APP-14' };
-var TELAS_DE_DENTRO = ['inicio', 'avisos', 'envio', 'perfil', 'termo', 'relato', 'agenda', 'retidos', 'retido'];
+var CODIGOS = { entrar: 'APP-01', primeiro: 'APP-02', trocar: 'APP-03', esqueci: 'APP-04', inicio: 'APP-05', avisos: 'APP-06', perfil: 'APP-07', envio: 'APP-08', termo: 'APP-09', relato: 'APP-10', agenda: 'APP-12', retidos: 'APP-13', retido: 'APP-14', correcoes: 'APP-16', correcao: 'APP-17' };
+var TELAS_DE_DENTRO = ['inicio', 'avisos', 'envio', 'perfil', 'termo', 'relato', 'agenda', 'retidos', 'retido', 'correcoes', 'correcao'];
 var AJUDAS = {
+  correcoes: 'Os itens de notificação que estão no seu nome para corrigir. Toque num item para ver o que fazer e mandar a foto. Item devolvido mostra o motivo; o concluído fica na lista por 30 dias.',
+  correcao: 'Tire a foto da correção e toque em "Enviar para conferência". Para mandar mais de uma foto, use "Salvar e acrescentar outra foto" e envie a última pelo botão de conferência. Sem sinal, a foto fica neste celular e sobe quando houver internet, com o App aberto.',
   retidos: 'Veículos que o checklist reteve e que você pode liberar. Toque em "Ver o caso" para decidir. Precisa de sinal.',
   retido: 'Liberar pede a declaração marcada e o motivo. Manter retido pede o motivo. As duas escolhas ficam registradas com o seu nome, a data e a hora. Precisa de sinal.',
   entrar: 'Entre com o seu CPF e a mesma senha do Portal. Quem já entrou neste celular aparece na lista: toque no seu nome e digite só a senha. Sem sinal, só entra quem já entrou neste celular com sinal antes. A entrada vale até o fim do dia; amanhã o app pede a senha de novo. Se o seu cadastro pedir a matrícula, o campo aparece embaixo da senha depois do primeiro "Entrar": digite só o número, como está no crachá ou no contracheque. Errar gasta uma das tentativas.',
@@ -1230,6 +1237,7 @@ function telaInicio() {
   var relatar = todos.filter(function (x) { return x.atalho.id === 'relato'; })[0], atalhos = todos.filter(function (x) { return x !== relatar; });
   if (relatar) h += '<button type="button" class="app-relatar-inicio" id="relatarTopo" data-acao="atalho" data-bloco="' + esc(relatar.bloco.id) + '" data-atalho="relato"' + (E.ocupado ? ' disabled' : '') + '>' +
     '<span class="app-relatar-inicio-icone" aria-hidden="true">' + esc(relatar.atalho.icone || '⚠️') + '</span><span><b>' + esc(relatar.atalho.nome) + '</b><small>Funciona sem sinal</small></span></button>';
+  h += htmlDoCartaoDasCorrecoes();
   var mat = cascaMatricula(p.matricula), retidos = quantosRetidos();
   if (atalhos.length || retidos) h += '<p class="etiqueta n-secao">Acesso rápido</p><div class="app-atalhos" id="atalhos">' + (retidos ? atalhoDosRetidos(retidos) : '') + atalhos.map(function (x) {
     var rb = ((E.resumos || {})[x.bloco.id] || {})[mat], r = rb && rb.itens && rb.itens[x.atalho.id];
@@ -1514,7 +1522,7 @@ function telaEnvio() {
       x.acordadas.slice().reverse().map(function (a) { return '<li>' + esc(quandoDe(a.quando)) + ': ' + esc(a.resultado) + '</li>'; }).join('') + '</ul></details>';
     return c.replace('data-acao="enviarBloco"', 'data-acao="enviarBloco" data-bloco="' + esc(b.id) + '"') + '</div>';
   }).join('');
-  return '<div class="conteudo">' + h + '</div>';
+  return '<div class="conteudo">' + h + htmlDasCorrecoesNoEnvio() + '</div>';
 }
 function telaTermo() {
   var t = E.termo;
@@ -1595,13 +1603,13 @@ function desenhar() {
   $('abas').classList.toggle('oculto', !logado);
   $('botaoAjuda').setAttribute('aria-expanded', E.ajuda ? 'true' : 'false');
   $('botaoRelato').classList.toggle('oculto', !(logado && E.relatoLigado && tela !== 'relato'));
-  Array.prototype.forEach.call(document.querySelectorAll('#abas button'), function (b) { b.classList.toggle('ativo', b.getAttribute('data-aba') === (tela === 'retidos' || tela === 'retido' ? 'inicio' : tela)); });
+  Array.prototype.forEach.call(document.querySelectorAll('#abas button'), function (b) { b.classList.toggle('ativo', b.getAttribute('data-aba') === (tela === 'retidos' || tela === 'retido' || tela === 'correcoes' || tela === 'correcao' ? 'inicio' : tela)); });
   var n = logado ? quantosNovos() : 0, bol = $('bolinha'); bol.classList.toggle('oculto', !n); bol.textContent = n > 9 ? '9+' : n;
   // A aba de Envio só existe quando algum bloco deste app envia; a bolinha dela é o que espera para subir.
   $('abaEnvio').classList.toggle('oculto', !blocosQueEnviam().length);
   $('abaAgenda').classList.toggle('oculto', E.agenda.semAcesso === true);
   $('abaDuvidas').classList.toggle('oculto', !(logado && blocoDeDuvidas()));
-  var pe = logado ? totalPendente() : 0, bolE = $('bolinhaEnvio'); bolE.classList.toggle('oculto', !pe); bolE.textContent = pe > 9 ? '9+' : pe;
+  var pe = logado ? totalPendente() + corMinhasEsperando().length : 0, bolE = $('bolinhaEnvio'); bolE.classList.toggle('oculto', !pe); bolE.textContent = pe > 9 ? '9+' : pe;
   // O que a pessoa já digitou no CPF e no e-mail sobrevive ao redesenho (um erro não a obriga a digitar de novo).
   // A senha não: depois de um erro, ela é digitada outra vez.
   var guardados = {};
@@ -1610,7 +1618,7 @@ function desenhar() {
   var comMatricula = (E.matricula || E.ocupado || E.prova) && (tela === 'entrar' || tela === 'primeiro');
   if (E.telaDesenhada === tela) ['cpf', 'email', 'matricula', 'codigoEmail', 'nascimento', 'conta', 'emailNovo', 'emailNovo2'].concat(comMatricula ? ['senha', 'senha2'] : []).forEach(function (id) { var c = $(id); if (c) guardados[id] = c.value; });
   E.telaDesenhada = tela;
-  var html = { entrar: telaEntrar, primeiro: telaPrimeiro, trocar: telaTrocar, esqueci: telaEsqueci, inicio: telaInicio, avisos: telaAvisos, envio: telaEnvio, termo: telaTermo, perfil: telaPerfil, relato: telaRelato, agenda: telaAgenda, retidos: telaRetidos, retido: telaRetido }[tela];
+  var html = { entrar: telaEntrar, primeiro: telaPrimeiro, trocar: telaTrocar, esqueci: telaEsqueci, inicio: telaInicio, avisos: telaAvisos, envio: telaEnvio, termo: telaTermo, perfil: telaPerfil, relato: telaRelato, agenda: telaAgenda, retidos: telaRetidos, retido: telaRetido, correcoes: telaCorrecoes, correcao: telaCorrecao }[tela];
   $('corpo').innerHTML = html ? html() : '<div class="carregando">Abrindo…</div>';
   if (html) caixaDeAjuda(tela, logado);
   janelaDosRetidos(logado && tela);
@@ -1636,9 +1644,10 @@ function guardarVoltar(tela) {
   if (tela === 'inicio' || TELAS_DE_DENTRO.indexOf(tela) < 0) return;
   try { if (!(history.state && history.state.dentro)) history.pushState({ dentro: true }, ''); } catch (e) { }
 }
-window.addEventListener('popstate', function () { if (E.atual && telaLogada() && E.tela !== 'inicio') irPara(E.tela === 'retido' ? 'retidos' : 'inicio'); });
+window.addEventListener('popstate', function () { if (E.atual && telaLogada() && E.tela !== 'inicio') irPara(E.tela === 'retido' ? 'retidos' : E.tela === 'correcao' ? 'correcoes' : 'inicio'); });
 function irPara(tela, ok) {
   guardarVoltar(tela);
+  if (tela !== 'correcao') corLargarRascunho();
   E.tela = tela; E.erro = ''; E.ok = ok || ''; E.ajuda = false; E.ocupado = false; E.matricula = null; E.prova = null;
   if (tela === 'avisos') { if (E.avisos && E.avisos.lista) marcarAvisosVistos(); else buscarAvisos(); }
   if (tela === 'inicio' && !E.avisos) buscarAvisos();
@@ -1646,6 +1655,9 @@ function irPara(tela, ok) {
   if (tela === 'inicio' || tela === 'avisos' || tela === 'retidos') buscarRetidos(tela === 'retidos');
   if (tela !== 'avisos') delete E.avisosNovosAntes;
   if (tela === 'envio') lerEnvio();
+  if (tela === 'inicio' || tela === 'envio' || tela === 'correcoes') prepararCorrecoes(tela === 'correcoes');
+  // O item do link espera a entrada: abre assim que o Início aparece.
+  if (tela === 'inicio') setTimeout(corAbrirDoLink, 0);
   if (tela === 'inicio' || tela === 'avisos') prepararNotificacao();
   // Quem tocou na notificação antes de entrar vai ao destino assim que o Início abre.
   if (tela === 'inicio' && NOTIF.abrir) setTimeout(abrirAvisoPendente, 0);
@@ -1992,6 +2004,11 @@ document.addEventListener('click', function (ev) {
   if (a === 'irEntrar') { E.memoria = null; return irPara('entrar'); }
   // O cartão de "Sistemas completos" abre o sistema inteiro; o Acesso rápido da Operação segue no app de campo.
   if (a === 'abrirModulo') return abrirModulo(+b.getAttribute('data-i'), undefined, true);
+  if (a === 'verCorrecoes') return irPara('correcoes');
+  if (a === 'verCorrecao') return corAbrir(b.getAttribute('data-id'));
+  if (a === 'corEnviar') return corGuardarEnvio(true);
+  if (a === 'corMaisUma') return corGuardarEnvio(false);
+  if (a === 'apagarEnvio') return corApagarEnvio(b.getAttribute('data-id'));
   if (a === 'atalho') return abrirAtalho(b.getAttribute('data-bloco'), b.getAttribute('data-atalho'));
   if (a === 'aceitarTermo') return aceitarTermo();
   if (a === 'enviarBloco') return enviarBloco(b.getAttribute('data-bloco'), 'Enviar agora');

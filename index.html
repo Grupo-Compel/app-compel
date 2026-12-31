@@ -152,6 +152,15 @@
   .app-acordadas { margin-top: 10px; font-size: 13px; color: var(--tinta-fraca); }
   .app-acordadas summary { cursor: pointer; }
   .app-acordadas ul { margin: 6px 0 0; padding-left: 18px; }
+  /* 840: a foto da correção. As cores são as da Tratativa, e o nome vai sempre escrito. */
+  .app-carro, .app-correcao { display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+  .app-correcao { margin-bottom: 8px; }
+  .selo.app-azul { background: #E5EFFB; color: #14539A; }
+  #corObs { box-sizing: border-box; width: 100%; font: inherit; }
+  .aviso.cor-recusada, .aviso.cor-esperando { display: block; margin: 10px 0; }
+  .cor-recusada .btn { margin-top: 8px; }
+  label.app-foto { display: block; box-sizing: border-box; text-align: center; cursor: pointer; margin-bottom: 10px; }
+  .app-documento-pagina { display: block; width: 100%; height: auto; margin: 0 0 10px; border: 1px solid var(--linha); border-radius: 8px; }
 </style>
 </head>
 <body>
@@ -206,6 +215,7 @@
 <script src="blocos/indice.js"></script>
 <script src="casca.js"></script>
 <script src="notificacao.js"></script>
+<script src="correcoes.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

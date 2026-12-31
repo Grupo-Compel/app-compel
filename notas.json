@@ -1,6 +1,8 @@
 {
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
+    { "titulo": "App 1.39.0 · 31/12/2026", "itens": [
+      "Quem tem item de notificação para corrigir vê a lista no Início, manda a foto da correção e, sem internet, ela sobe depois. Só aparece quando o sistema de Notificações ligar." ] },
     { "titulo": "Segurança 0.10.0 · 30/12/2026", "itens": [
       "O checklist do carro aparece para todos: quem dirige vê o cartão do carro; os demais usam \"Vou dirigir hoje\".",
       "No checklist do carro, o km do painel e a foto do veículo passaram a ser obrigatórios. Se não der, marque \"O painel não mostra o km\" ou \"Não consigo tirar foto agora\" e diga o motivo.",

@@ -4537,6 +4537,127 @@ TESTES.T148_voltar_com_so_escolha_ou_foto_pergunta = async function () {
     }
   };
 
+/* ---------- 840: a foto da correção ----------
+   O servidor das Notificações (mesmo endereço do login, /notificacoes/api/app) é imitado. Itens e veículos inventados. */
+function itens840() {
+  var item = function (id, titulo, situacao, prazo, o) { return Object.assign({ id: id, titulo: titulo, oQueFazer: 'Corrigir e fotografar.', prazo: prazo, situacao: situacao, motivoDaDevolucao: '', veiculo: 'Veículo 1234', fotosEnviadas: 0, podeEnviar: situacao !== 'concluido' }, o || {}); };
+  return [item('it-1', 'Extintor sem lacre', 'aberto', '2020-01-05'), item('it-2', 'Cone quebrado', 'devolvido', '2099-01-05', { motivoDaDevolucao: 'a foto saiu escura' }),
+    item('it-3', 'Placa de obra', 'para_conferir', '2020-01-05'), item('it-4', 'Fita zebrada', 'concluido', '2020-01-05')];
+}
+function notificacoes840(N) {
+  return async function (ctx) {
+    await ctx.route('https://login.teste.invalid/notificacoes/api/app', function (r) {
+      var c = JSON.parse(r.request().postData() || '{}'), resp;
+      N.pedidos.push(c);
+      if (N.desligado) resp = { ok: false, recusa: true, erro: 'Os itens ainda não estão disponíveis no App.' };
+      else if (c.acao === 'notificacoes_meus_itens') resp = c.item ? { ok: false, recusa: true, permanente: true, erro: 'Este item não está no seu nome.' } : { ok: true, conferidoEm: new Date().toISOString(), itens: N.itens };
+      else if (N.recusar) resp = { ok: false, recusa: true, permanente: true, erro: 'Este item já foi encerrado e não recebe mais prova.' };
+      else {
+        if (c.ultima) N.itens.forEach(function (i) { if (i.id === c.item) i.situacao = 'para_conferir'; });
+        resp = { ok: true, situacao: c.ultima ? 'para_conferir' : 'aberto' };
+      }
+      r.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(resp) }).catch(function () { });
+    });
+  };
+}
+async function foto840(p, nome) {
+  if (!process.env.CAPTURAS) return;
+  await p.setViewportSize({ width: 375, height: 812 });
+  var alto = await p.evaluate(function () { window.scrollTo(0, 0); return document.documentElement.scrollHeight; });
+  await p.setViewportSize({ width: 375, height: Math.max(812, alto) });
+  await p.screenshot({ path: path.join(process.env.CAPTURAS, 'app_tela_' + nome + '_375.png') });
+  await p.setViewportSize({ width: 375, height: 812 });
+}
+async function escolherFoto840(p) {
+  var ctx = await navegador.newContext({ viewport: { width: 1800, height: 1300 } }), q = await ctx.newPage();
+  await q.setContent('<body style="margin:0;font:90px sans-serif;background:linear-gradient(45deg,#789,#edc)"><p style="padding:60px">FOTO INVENTADA</p>');
+  var b = await q.screenshot(); await ctx.close();
+  await p.setInputFiles('#corFoto', { name: 'foto.png', mimeType: 'image/png', buffer: b });
+  await p.waitForSelector('#corFotoVista');
+}
+function semLargura840(p) { return p.evaluate(function () { return document.documentElement.scrollWidth - document.documentElement.clientWidth; }); }
+var enviosDe840 = function (N) { return N.pedidos.filter(function (c) { return c.acao === 'notificacoes_enviar_prova'; }); };
+
+TESTES.T160_correcao_com_a_chave_desligada_nada_aparece = async function () {
+  var N = { pedidos: [], desligado: true }, x = loginComAna(), a = await abrir(x.L, { antes: notificacoes840(N) }), p = a.page;
+  await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await p.waitForFunction(function () { return E.tela === 'inicio' && COR.de && !COR.fila; });
+  await p.waitForTimeout(800);
+  afirmar(N.pedidos.length >= 1, 'perguntou ao servidor');
+  afirmar((await p.$('#cartaoCorrecoes')) === null, 'chave desligada não aparece');
+  await a.ctx.close();
+};
+
+TESTES.T161_correcao_lista_foto_sem_sinal_e_envio_depois = async function () {
+  var N = { pedidos: [], itens: itens840() }, x = loginComAna(), a = await abrir(x.L, { antes: notificacoes840(N), largura: 375 }), p = a.page;
+  await entrarCpf(p, formatado(x.cpf), 'senha-da-ana');
+  await p.waitForSelector('#cartaoCorrecoes');
+  var cartao = await texto(p, '#cartaoCorrecoes');
+  afirmar(cartao.indexOf('2 itens') >= 0 && cartao.indexOf('1 vencido') >= 0, 'o cartão conta o que falta e o vencido: ' + cartao);
+  await foto840(p, '1_inicio');
+  await p.click('#cartaoCorrecoes'); await esperarTexto(p, 'Extintor sem lacre');
+  var selos = await p.$$eval('.app-correcao .selo', function (l) { return l.map(function (s) { return s.textContent + ':' + s.className.replace('selo ', ''); }); });
+  afirmar(selos.join(',') === 'Vencido:atraso,Aberto:app-azul,Devolvido:andando,Para conferir:andando,Concluído:feito', 'as situações com cor e nome: ' + selos.join(','));
+  afirmar(await semLargura840(p) <= 0, 'a lista passa da largura');
+  await foto840(p, '2_lista');
+
+  await p.click('.app-correcao[data-id="it-1"]'); await p.waitForSelector('#corFoto', { state: 'attached' });
+  afirmar(await p.isDisabled('[data-acao="corEnviar"]') && await p.isDisabled('[data-acao="corMaisUma"]'), 'sem foto, o botão não acende');
+  await a.ctx.setOffline(true); await p.evaluate(function () { window.dispatchEvent(new Event('offline')); });
+  await escolherFoto840(p);
+  afirmar(!(await p.isDisabled('[data-acao="corEnviar"]')), 'com foto, o botão acende');
+  await p.fill('#corObs', 'lacre novo');
+  await foto840(p, '3_item');
+  var antes = await p.evaluate(function () { return Date.now(); });
+  await p.click('[data-acao="corEnviar"]'); await esperarTexto(p, 'guardada neste celular');
+  afirmar((await p.$('#corFoto')) === null, 'com a última foto na fila, não há o que tirar de novo');
+  afirmar(enviosDe840(N).length === 0, 'sem sinal nada sobe');
+  afirmar((await p.textContent('#bolinhaEnvio')) === '1', 'o Envio conta a foto');
+  await foto840(p, '4_sem_sinal');
+  await p.click('[data-aba="envio"]'); await esperarTexto(p, 'Fotos de correção');
+  await p.waitForTimeout(1500);
+  var depois = await p.evaluate(function () { return Date.now(); });
+
+  await a.ctx.setOffline(false); await p.evaluate(function () { window.dispatchEvent(new Event('online')); });
+  await p.waitForFunction(function () { return COR.envios.length === 0 && !COR.enviando; });
+  var e = enviosDe840(N);
+  afirmar(e.length === 1, 'subiu uma vez: ' + e.length);
+  afirmar(e[0].item === 'it-1' && e[0].ultima === true && e[0].observacao === 'lacre novo' && e[0].sessao && /^[0-9a-f-]{36}$/.test(e[0].envio), 'o pedido do contrato');
+  var hora = Date.parse(e[0].horaDoAparelho);
+  afirmar(hora >= antes - 1000 && hora < depois - 1000, 'vai a hora em que a foto foi guardada, e não a do envio');
+  var bytes = Buffer.from(e[0].foto.base64, 'base64');
+  afirmar(e[0].foto.mime === 'image/jpeg' && bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes.length <= 400 * 1024, 'JPEG de até 400 KB: ' + bytes.length);
+  await p.click('[data-aba="inicio"]'); await p.waitForFunction(function () { var c = document.querySelector('#cartaoCorrecoes'); return c && c.textContent.indexOf('1 item') >= 0; });
+  await a.ctx.close();
+};
+
+TESTES.T162_correcao_pelo_link_recusa_e_tirar_os_dados = async function () {
+  var N = { pedidos: [], itens: itens840(), recusar: true }, x = loginComAna(), a = await abrir(x.L, { antes: notificacoes840(N), largura: 375 }), p = a.page;
+  await p.goto(p.url().split('?')[0] + '?item=it-2&veiculo=abc'); await p.waitForSelector('#senha');
+  afirmar(p.url().indexOf('item=') < 0 && p.url().indexOf('veiculo=') < 0, 'o endereço fica limpo: ' + p.url());
+  await entrarCpf(p, formatado(x.cpf), 'senha-da-ana');
+  await esperarTexto(p, 'Devolvido: a foto saiu escura');
+  afirmar((await texto(p, 'h1')) === 'Cone quebrado', 'abre o item do link depois da entrada');
+  await escolherFoto840(p);
+  await p.click('[data-acao="corMaisUma"]'); await esperarTexto(p, 'não foi aceita: Este item já foi encerrado');
+  await foto840(p, '5_recusada');
+  var n = enviosDe840(N).length;
+  await p.evaluate(function () { return prepararCorrecoes(true); });
+  afirmar(enviosDe840(N).length === n, 'recusa definitiva não tenta de novo');
+
+  var perguntas = [];
+  p.on('dialog', function (d) { perguntas.push(d.message()); if (perguntas.length === 1) d.dismiss(); else d.accept(); });
+  await p.click('[data-aba="perfil"]'); await p.click('[data-acao="esquecer"]');
+  await p.waitForTimeout(500);
+  afirmar(perguntas[0].indexOf('1 foto de correção') >= 0 && (await p.evaluate(function () { return !!E.atual; })), 'avisa da foto, e quem desiste fica');
+  await p.click('[data-acao="esquecer"]'); await esperarTexto(p, 'Seus dados saíram deste celular');
+  afirmar(await p.evaluate(function () { return Promise.all([corBanco.listar('envios'), corBanco.listar('listas')]).then(function (v) { return v[0].length + v[1].length === 0; }); }), 'tirar os dados apaga a lista e as fotos');
+
+  await p.goto(p.url().split('?')[0] + '?item=de-outra-pessoa'); await p.waitForSelector('#senha');
+  await entrarCpf(p, formatado(x.cpf), 'senha-da-ana');
+  await esperarTexto(p, 'Este item não está no seu nome.');
+  await a.ctx.close();
+};
+
 var ESPERANDO = { T19_nenhum_texto_no_vermelho_da_marca: 'o texto vermelho da folha do Núcleo em --vermelho-forte' };
 
 (async function () {
