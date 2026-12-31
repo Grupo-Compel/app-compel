@@ -144,6 +144,51 @@ var TESTES = {
     C.sinal = false; await C.ctx.escolherCarro('TST4B56');
     assert.deepStrictEqual(C.copias(), ['p1|TST1A23|crlv', 'p1|TST1A23|diel']);
   },
+  async conferencia_no_meio_da_escolha_nao_volta_ao_carro_do_checklist() {
+    var C = celular(), servidor = frota('TST1A23'); C.servidor = servidor; await C.conferir();
+    // A resposta da conferência sem placa chega depois da resposta da escolha.
+    C.servidor = function (c) {
+      var r = servidor(c);
+      return c.acao === 'frota_listar_documentos_do_carro' && !c.placa ? new Promise(function (ok) { setTimeout(function () { ok(r); }, 30); }) : r;
+    };
+    var escolha = C.ctx.escolherCarro('TST4B56');
+    await Promise.all([escolha, C.conferir()]);
+    assert.deepStrictEqual(C.copias(), ['p1|TST4B56|crlv', 'p1|TST4B56|diel']);
+    await C.conferir();
+    assert.strictEqual(C.pedidos[C.pedidos.length - 1].placa, 'TST4B56', 'e a fila fica solta para a próxima');
+  },
+  async quem_escolheu_hoje_nao_ve_carro_de_ontem() {
+    var C = celular(), servidor = frota('TST1A23');
+    C.servidor = function (c) { var r = servidor(c); if (r.origem === 'hoje') r.origem = 'ontem'; return r; };
+    await C.conferir(); C.ctx.E.tela = 'carro';
+    assert.match(C.ctx.telaCarro(), /Carro de ontem/);
+    await C.ctx.escolherCarro('TST4B56');
+    var h = C.ctx.telaCarro();
+    assert.match(h, /Você escolheu este carro às \d{1,2}h\d\d\./);
+    assert.doesNotMatch(h, /Carro de ontem|Hoje você está/);
+  },
+  async carro_que_vem_do_checklist_de_ontem_nao_diz_hoje() {
+    var C = celular(); C.servidor = frota('TST1A23'); await C.conferir();
+    var servidor = frota('TST4B56');
+    C.servidor = function (c) { var r = servidor(c); if (r.origem) r.origem = 'ontem'; return r; };
+    await C.conferir(); C.ctx.E.tela = 'carro';
+    var h = C.ctx.telaCarro();
+    assert.match(h, /Carro de ontem/); assert.match(h, /do TST1A23 saíram deste celular/);
+    assert.doesNotMatch(h, /Hoje você está/);
+  },
+  async documento_vencido_abre_com_a_tarja() {
+    var C = celular();
+    C.servidor = frota('TST1A23', { documentos: [
+      { tipo: 'acus', rotulo: 'Laudo acústico', validade: '2026-01-02', situacao: 'VENCIDO', versao: 'v1', temArquivo: true },
+      { tipo: 'mec', rotulo: 'Laudo mecânico', validade: '2027-01-02', situacao: 'REPROVADO', versao: 'v1', temArquivo: true },
+      { tipo: 'crlv', rotulo: 'CRLV 2026', validade: '2027-06-30', situacao: 'EM_DIA', versao: 'v1', temArquivo: true }] });
+    await C.conferir(); C.ctx.E.tela = 'carro';
+    assert.strictEqual(C.copias().length, 3, 'o vencido também é baixado');
+    var abrir = function (tipo) { vm.runInContext("DOC.aberto = '" + tipo + "'; DOC.paginas = [{ mime: 'image/png', url: 'blob:x' }]", C.ctx); return C.ctx.telaCarro(); };
+    assert.match(abrir('acus'), /id="tarja"[\s\S]*VENCIDO[\s\S]*02\/01\/2026[\s\S]*<img/);
+    assert.match(abrir('mec'), /id="tarja"[\s\S]*REPROVADO[\s\S]*<img/);
+    assert.doesNotMatch(abrir('crlv'), /id="tarja"/);
+  },
   async outra_pessoa_nao_ve_e_tirar_os_dados_apaga() {
     var C = celular(); C.servidor = frota('TST1A23'); await C.conferir();
     C.sinal = false;

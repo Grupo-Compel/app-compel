@@ -4549,7 +4549,7 @@ function frota830(F) {
       var c = JSON.parse(r.request().postData() || '{}'), resp;
       F.pedidos.push(c);
       if (F.desligado) resp = { ok: false, recusa: true, erro: 'Os documentos do carro não estão disponíveis no App.' };
-      else if (c.acao === 'frota_listar_documentos_do_carro') resp = { ok: true, placa: c.placa || F.placa, origem: F.origem || 'hoje', conferidoEm: new Date().toISOString(), documentos: DOCS_830, carrosDaBase: [{ placa: 'TST1A23', tipo: 'Caminhonete' }, { placa: 'TST4B56', tipo: 'Caminhão cesto' }] };
+      else if (c.acao === 'frota_listar_documentos_do_carro') resp = { ok: true, placa: c.placa || F.placa, origem: c.placa ? 'escolhido' : F.origem || 'hoje', conferidoEm: new Date().toISOString(), documentos: DOCS_830, carrosDaBase: [{ placa: 'TST1A23', tipo: 'Caminhonete' }, { placa: 'TST4B56', tipo: 'Caminhão cesto' }] };
       else resp = { ok: true, placa: c.placa, tipo: c.tipo, versao: 'v1', paginas: [c.tipo === 'diel' ? { mime: 'application/pdf', base64: Buffer.from('%PDF-1.4 inventado').toString('base64') } : { mime: 'image/png', base64: F.pagina }] };
       r.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(resp) }).catch(function () { });
     });
@@ -4598,6 +4598,11 @@ TESTES.T150_documentos_do_carro_baixa_abre_sem_sinal_e_troca_de_carro = async fu
   await p.click('[data-acao="abrirDocumento"][data-tipo="diel"]'); await p.waitForSelector('#abrirPdf');
   afirmar((await p.getAttribute('#abrirPdf', 'href')).indexOf('blob:') === 0, 'o PDF abre do que está no celular');
   await p.click('[data-acao="fecharDocumento"]');
+  await p.click('[data-acao="abrirDocumento"][data-tipo="acus"]'); await p.waitForSelector('img.app-documento-pagina');
+  afirmar((await texto(p, '#tarja')).indexOf('VENCIDO em 02/01/2026') >= 0, 'o vencido abre com a tarja');
+  await p.waitForFunction(function () { var i = document.querySelector('img.app-documento-pagina'); return i.complete && i.naturalWidth > 0; });
+  await foto830(p, '6_vencido');
+  await p.click('[data-acao="fecharDocumento"]');
   await p.click('[data-acao="outroCarro"]'); await p.fill('#placaDoCarro', 'TST4');
   await foto830(p, '4_outro_carro_sem_sinal');
 
@@ -4607,6 +4612,11 @@ TESTES.T150_documentos_do_carro_baixa_abre_sem_sinal_e_troca_de_carro = async fu
   await p.waitForFunction(function () { return !Object.keys(DOC.baixando).length && Object.keys(DOC.rec.copias).length === 3; });
   afirmar(await p.evaluate(function () { return docBanco.listar('copias').then(function (l) { return l.length === 3 && l.every(function (c) { return c.id.indexOf('|TST4B56|') > 0; }); }); }), 'só ficam os do carro novo');
   await foto830(p, '5_trocou_de_carro');
+  await p.click('[data-acao="outroCarro"]'); await p.fill('#placaDoCarro', 'TST1');
+  await p.click('[data-acao="escolherCarro"][data-placa="TST1A23"]'); await esperarTexto(p, 'Você escolheu este carro às');
+  await p.waitForFunction(function () { return !Object.keys(DOC.baixando).length && Object.keys(DOC.rec.copias).length === 3; });
+  afirmar((await p.$('#carroDeOntem')) === null && (await p.$('#carroMudou')) === null, 'quem escolheu não vê carro de ontem');
+  await foto830(p, '7_escolheu');
 
   await p.click('[data-aba="perfil"]'); p.on('dialog', function (d) { d.accept(); });
   await p.click('[data-acao="esquecer"]'); await esperarTexto(p, 'Seus dados saíram deste celular');

@@ -72,16 +72,17 @@ function docRedesenhar() {
 function prepararDocumentos(forcar) {
   var p = pessoaAtual(), chave = E.atual && E.atual.chave;
   if (!p || !chave || !entradaValeHoje()) return Promise.resolve();
+  var fila;
   return docCarregar().then(function () {
     if (!p.sessao || !comSinal() || DOC.de !== chave) return null;
     if (DOC.fila) return DOC.fila;
     if (!forcar && DOC.conferidaEm && Date.now() - DOC.conferidaEm < DOC_INTERVALO_MS) return null;
-    DOC.fila = docConferir(p, chave).then(docBaixar).then(soltar, soltar);
-    return DOC.fila;
+    fila = DOC.fila = docConferir(p, chave).then(docBaixar).then(soltar, soltar);
+    return fila;
   }).catch(function () { });
   // Sem redesenhar aqui: quem mudou a tela já redesenhou. Sem novidade (chave desligada, sem resposta), a tela não se mexe
   // sob o dedo de quem está usando (visto no T08, 31/12).
-  function soltar() { if (DOC.de === chave) DOC.fila = null; }
+  function soltar() { if (DOC.fila === fila) DOC.fila = null; }
 }
 
 /* A placa escolhida em "Estou em outro carro" vale no dia em que foi escolhida; no outro dia, volta a do checklist. */
@@ -227,6 +228,12 @@ function htmlDosAchados() {
       '<span class="app-documento-texto"><b class="app-titulo">' + esc(x.placa) + '</b><span class="app-texto">' + esc(x.tipo) + '</span></span><span class="selo feito">Escolher</span></button>';
   }).join('');
 }
+/* O vencido e o reprovado também abrem (a pessoa precisa ver o que há no carro), com a tarja em cima da página. */
+function docTarja(d) {
+  var v = d.tipo ? docValidade(d) : {};
+  if (v.selo !== 'Vencido' && v.selo !== 'Reprovado') return '';
+  return '<div class="aviso erro" id="tarja"><b>' + (v.selo === 'Reprovado' ? 'LAUDO REPROVADO' : 'VENCIDO' + (d.validade ? ' em ' + brDe(d.validade) : '')) + '</b></div>';
+}
 function htmlDoDocumento() {
   var r = DOC.rec, d = r.documentos.filter(function (x) { return x.tipo === DOC.aberto; })[0] || { rotulo: 'Documento' };
   var corpo = !DOC.paginas ? '<div class="carregando">Abrindo…</div>' : DOC.paginas.map(function (g, i) {
@@ -235,7 +242,7 @@ function htmlDoDocumento() {
       (g.arquivo ? '<button type="button" class="btn secundario" data-acao="compartilharPdf">Abrir em outro aplicativo</button>' : '');
   }).join('');
   return '<p class="etiqueta n-secao app-sem-margem">' + esc(d.rotulo) + ' · ' + esc(r.placa) + '</p>' + mensagens() +
-    (r.copias[DOC.aberto] ? '<p class="app-data">Baixado ' + docQuando(r.copias[DOC.aberto].baixadoEm) + '.</p>' : '') + corpo +
+    (r.copias[DOC.aberto] ? '<p class="app-data">Baixado ' + docQuando(r.copias[DOC.aberto].baixadoEm) + '.</p>' : '') + docTarja(d) + corpo +
     '<div class="aviso atencao"><span><b>Na fiscalização:</b> se o agente não conseguir consultar o carro no sistema dele, a regra aceita o <b>documento impresso que está no carro</b> ou o aplicativo oficial do trânsito. Esta cópia é de apoio.</span></div>' +
     '<button type="button" class="btn secundario" data-acao="fecharDocumento">Voltar aos documentos</button>';
 }
@@ -245,9 +252,15 @@ function telaCarro() {
   if (DOC.aberto) return '<div class="conteudo">' + htmlDoDocumento() + '</div>';
   var h = '<p class="etiqueta n-secao app-sem-margem">Documentos do carro' + (r.placa ? ' · ' + esc(r.placa) : '') + '</p>' + mensagens();
   if (r.motivo === 'NAO_DIRIGE') return '<div class="conteudo">' + h + '<div class="vazio" id="naoDirige">' + esc(r.frase) + '</div></div>';
-  if (r.saiu) h += '<div class="aviso info" id="carroMudou"><span>Hoje você está no <b>' + esc(r.placa) + '</b>. Os documentos do ' + esc(r.saiu) + ' saíram deste celular.</span></div>';
-  if (r.motivo === 'SEM_CARRO') h += '<div class="aviso atencao" id="semCarro">' + esc(r.placa ? 'Não achei o checklist de hoje nem de ontem. Abaixo, os documentos do ' + r.placa + ', conferidos ' + docQuando(r.conferidoEm) + '.' : r.frase) + '</div>';
-  else if (r.origem === 'ontem') h += '<div class="aviso atencao" id="carroDeOntem"><span><b>Carro de ontem.</b> O checklist de hoje ainda não chegou.</span></div>';
+  // Um aviso só sobre de onde veio o carro. Quem o escolheu hoje não lê "carro de ontem" nem "hoje você está no".
+  if (r.placa && docEscolhida(r, pessoaAtual()) === r.placa) {
+    h += '<div class="aviso info" id="escolhido">Você escolheu este carro ' + docQuando(r.escolhida.em).replace('hoje ', '') + '.</div>';
+  } else {
+    var deOntem = !r.motivo && r.origem === 'ontem';
+    if (r.saiu) h += '<div class="aviso info" id="carroMudou"><span>' + (deOntem ? '' : 'Hoje você está no <b>' + esc(r.placa) + '</b>. ') + 'Os documentos do ' + esc(r.saiu) + ' saíram deste celular.</span></div>';
+    if (r.motivo === 'SEM_CARRO') h += '<div class="aviso atencao" id="semCarro">' + esc(r.placa ? 'Não achei o checklist de hoje nem de ontem. Abaixo, os documentos do ' + r.placa + ', conferidos ' + docQuando(r.conferidoEm) + '.' : r.frase) + '</div>';
+    else if (deOntem) h += '<div class="aviso atencao" id="carroDeOntem"><span><b>Carro de ontem.</b> O checklist de hoje ainda não chegou.</span></div>';
+  }
   if (r.placa) {
     var n = docGuardados(), dias = r.conferidoEm ? diasEntre(diaNoFuso(new Date(r.conferidoEm), fusoDe(pessoaAtual())), diaNoFuso(new Date(), fusoDe(pessoaAtual()))) : 0;
     if (!n) h += '<div class="aviso atencao" id="naoBaixado"><span>Os documentos do <b>' + esc(r.placa) + '</b> ainda não foram baixados. ' + (comSinal() ? 'Espere baixar antes de sair.' : 'Ligue a internet uma vez antes de sair.') + '</span></div>';
@@ -297,23 +310,24 @@ function escolherCarro(placa) {
   if (!p || !r || !comSinal() || DOC.escolhendo) return;
   DOC.escolhendo = true; E.erro = ''; desenhar();
   // Só vira a escolha da pessoa depois que o servidor responde com ela: sem resposta, o carro de antes continua.
-  return (DOC.fila || Promise.resolve()).then(function () {
+  // A escolha ocupa a fila desde o toque: uma conferência disparada no meio (sinal que volta) esperaria a mesma fila, em
+  // vez de perguntar sem a placa e trazer de volta o carro do checklist, apagando o recém-baixado (Revisão 2 nº 3982).
+  var fila = DOC.fila = (DOC.fila || Promise.resolve()).then(function () {
     return docPostar({ acao: 'frota_listar_documentos_do_carro', sessao: p.sessao, placa: placa }, DOC_ESPERA_DA_LISTA_MS);
   }).then(function (resp) {
     if (DOC.de !== chave) return null;
     DOC.escolhendo = false;
     if (resp.ok !== true || resp.placa !== placa) return mostrarErro(resp.erro || 'Não consegui buscar os documentos agora.');
     DOC.busca = null; DOC.conferidaEm = Date.now();
-    DOC.rec.escolhida = { placa: placa, dia: diaNoFuso(new Date(), fusoDe(p)) };
-    return docAplicar(chave, resp).then(function () {
-      DOC.fila = docBaixar().then(soltar, soltar);
-      return DOC.fila;
-    });
+    DOC.rec.escolhida = { placa: placa, dia: diaNoFuso(new Date(), fusoDe(p)), em: new Date().toISOString() };
+    return docAplicar(chave, resp).then(docBaixar);
   }).catch(function () {
     if (DOC.de !== chave) return;
     DOC.escolhendo = false; mostrarErro('Sem resposta: os documentos de outro carro precisam de internet.');
+  }).then(function () {
+    if (DOC.fila === fila) { DOC.fila = null; docRedesenhar(); }
   });
-  function soltar() { if (DOC.de === chave) { DOC.fila = null; docRedesenhar(); } }
+  return fila;
 }
 document.addEventListener('input', function (ev) {
   if (!ev.target || ev.target.id !== 'placaDoCarro') return;
