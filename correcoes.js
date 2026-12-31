@@ -17,7 +17,7 @@ var COR_INTERVALO_MS = 60000;            // entre duas consultas da lista sem ni
 var COR_TETO_DA_FOTO = 400 * 1024;
 var COR_LINK = 'app-compel-item';        // o ?item= do link, guardado até a pessoa entrar
 
-var COR = { de: '', lista: null, envios: [], rascunho: null, id: '', conferidaEm: 0, fila: null, enviando: null, aviso: '' };
+var COR = { de: '', lista: null, envios: [], rascunho: null, id: '', conferidaEm: 0, fila: null, enviando: null, repetir: false, aviso: '' };
 
 var corBanco = cascaBanco('app-compel-correcoes', 1, { listas: 'chave', envios: 'id' });
 
@@ -172,10 +172,13 @@ function corBase64(blob) {
 /* Um de cada vez, o mais antigo primeiro. Se uma foto de um item não sobe, as seguintes dele esperam: a última é a que
    manda o item para conferência. Sem rede, para. */
 function corEnviar() {
-  if (COR.enviando) return COR.enviando;
+  // Quem chega com um envio em andamento pode ter guardado uma foto depois da leitura da fila: roda outra vez no fim.
+  if (COR.enviando) { COR.repetir = true; return COR.enviando; }
   if (!comSinal() || !entradaValeHoje()) return Promise.resolve();
   var presos = {}, semRede = false, mexeu = false;
   var tudo = corLerFila().then(function () {
+    // Item com foto recusada espera a pessoa apagá-la: senão a última o mandaria para conferência faltando uma.
+    COR.envios.forEach(function (x) { if (x.estado === 'recusado') presos[x.chave + x.item] = true; });
     return COR.envios.filter(function (x) { return x.estado === 'esperando'; }).reduce(function (fila, x) {
       return fila.then(function () {
         var p = E.pessoas[x.chave];
@@ -196,13 +199,16 @@ function corEnviar() {
       });
     }, Promise.resolve());
   }).then(corLerFila).then(soltar, soltar);
-  function soltar() { COR.enviando = null; if (mexeu) corRedesenhar(); }
+  function soltar() {
+    COR.enviando = null; if (mexeu) corRedesenhar();
+    if (COR.repetir) { COR.repetir = false; return corEnviar(); }
+  }
   COR.enviando = tudo;
   return tudo;
 }
 function corApagarEnvio(id) {
   if (!window.confirm('Apagar esta foto? Ela não foi enviada.')) return;
-  return corBanco.apagar('envios', id).then(corLerFila).then(desenhar);
+  return corBanco.apagar('envios', id).then(corLerFila).then(desenhar).then(corEnviar);
 }
 function corMinhasEsperando() { return COR.envios.filter(function (x) { return x.chave === corChave(); }); }
 function correcoesPorEnviar(chave) {
@@ -262,7 +268,8 @@ function corLinhasDaFila(lista, comTitulo) {
     var que = (comTitulo ? esc(x.titulo) + ' · ' : '') + 'Foto de ' + quando;
     if (x.estado === 'recusado') return '<div class="aviso erro cor-recusada">' + que + ' não foi aceita: ' + esc(x.erro) +
       '<div><button type="button" class="btn fantasma auto" data-acao="apagarEnvio" data-id="' + esc(x.id) + '">Apagar a foto</button></div></div>';
-    return '<div class="aviso atencao cor-esperando">' + que + ' guardada neste celular. Sobe sozinha com internet e o App aberto.' + (x.erro ? ' ' + esc(x.erro) : '') + '</div>';
+    var presa = COR.envios.some(function (y) { return y.estado === 'recusado' && y.chave === x.chave && y.item === x.item; });
+    return '<div class="aviso atencao cor-esperando">' + que + ' guardada neste celular. ' + (presa ? 'Sobe depois que você apagar a foto que não foi aceita.' : 'Sobe sozinha com internet e o App aberto.') + (x.erro ? ' ' + esc(x.erro) : '') + '</div>';
   }).join('');
 }
 function telaCorrecao() {

@@ -4785,6 +4785,24 @@ TESTES.T162_correcao_pelo_link_recusa_e_tirar_os_dados = async function () {
   await a.ctx.close();
 };
 
+TESTES.T163_correcao_foto_recusada_segura_as_seguintes_e_envio_repete = async function () {
+  var N = { pedidos: [], itens: itens840(), recusar: true }, x = loginComAna(), a = await abrir(x.L, { antes: notificacoes840(N), largura: 375 }), p = a.page;
+  await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await p.waitForSelector('#cartaoCorrecoes');
+  await p.click('#cartaoCorrecoes'); await p.click('.app-correcao[data-id="it-2"]'); await p.waitForSelector('#corFoto', { state: 'attached' });
+  await escolherFoto840(p); await p.click('[data-acao="corMaisUma"]'); await esperarTexto(p, 'não foi aceita');
+  var n = enviosDe840(N).length;
+  N.recusar = false;
+  await escolherFoto840(p); await p.click('[data-acao="corEnviar"]'); await esperarTexto(p, 'Sobe depois que você apagar');
+  await p.waitForTimeout(800);
+  afirmar(enviosDe840(N).length === n, 'a última não sobe na frente da recusada');
+  p.on('dialog', function (d) { d.accept(); });
+  await p.click('[data-acao="apagarEnvio"]'); await p.waitForFunction(function () { return COR.envios.length === 0 && !COR.enviando; });
+  afirmar(enviosDe840(N).length === n + 1, 'apagada a recusada, a última sobe');
+  // Pedido de envio durante outro envio: roda de novo no fim.
+  afirmar(await p.evaluate(function () { COR.enviando = Promise.resolve(); corEnviar(); var r = COR.repetir; COR.enviando = null; COR.repetir = false; return r; }), 'marca para repetir');
+  await a.ctx.close();
+};
+
 var ESPERANDO = { T19_nenhum_texto_no_vermelho_da_marca: 'o texto vermelho da folha do Núcleo em --vermelho-forte' };
 
 (async function () {
