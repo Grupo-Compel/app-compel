@@ -4491,11 +4491,6 @@ TESTES.T145_veiculo_retido_pede_prova_na_baixa = async function () {
     await (await escolha).setFiles({ name: 'conserto.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') });
     await p.waitForSelector('#retidoProvaVai');
     if (process.env.CAPTURA) await capturar(p, 'prova-foto');
-    /* Sem sinal: a foto não vai para fila nenhuma; fica na tela, os botões travam e ela sobe quando a pessoa decidir com sinal. */
-    await a.ctx.setOffline(true); await esperarTexto(p, 'Sem sinal: decidir precisa de sinal.');
-    afirmar(await p.isVisible('#retidoProvaVai') && (await p.isDisabled('[data-acao="liberarRetido"]')) && (await p.isDisabled('[data-acao="manterRetido"]')), 'sem sinal a foto continua e os botões travam');
-    await a.ctx.setOffline(false); await p.waitForSelector('[data-acao="liberarRetido"]:not([disabled])');
-    afirmar(decisoes.length === 2 && await p.isVisible('#retidoProvaVai'), 'o sinal voltou: nada saiu sozinho e a foto continua');
     /* Celular pequeno (375x667) e com o teclado aberto (metade da altura): rolando, os dois botões ficam à vista, sem a barra por cima. */
     for (var alto of [667, 360]) {
       await p.setViewportSize({ width: 375, height: alto }); if (alto === 360) await p.focus('#retidoMotivo');
@@ -4534,6 +4529,49 @@ TESTES.T145_veiculo_retido_chave_ligada_depois_da_lista = async function () {
     await p.hover('[data-acao="fotoDaProva"]');
     afirmar(await p.evaluate(function () { return getComputedStyle(document.querySelector('[data-acao="fotoDaProva"]')).backgroundColor === 'rgba(0, 0, 0, 0)'; }), 'o botão da foto continua legível com o dedo em cima');
     if (process.env.CAPTURA) await capturar(p, 'chave-ligada-depois');
+  };
+
+  /* Sem sinal (840): a decisão com a foto fica no celular, sobrevive ao App fechado e só vale quando o servidor confirma. */
+TESTES.T145_veiculo_retido_sem_sinal_guarda_e_sobe = async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page, decisoes = [], modo = 'fora';
+    var itens = ['r1', 'r2'].map(function (id, i) { return { id: id, placa: 'AAA0A0' + i, base: 'Base Exemplo', itens: 'Item inventado', retidaEm: '2026-12-23T11:40:00.000Z', quem: '', rodouRetida: null, temFoto: false }; });
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sg-ana', valeAte: new Date(Date.now() + 864e5).toISOString(), perfil: 'INSPETOR' };
+      if (c.acao === 'retidos') return { ok: true, rodouConferido: true, itens: itens, provaNaBaixa: true, motivosDeManter: ['Outro'] };
+      if (c.acao !== 'liberarRetido' && c.acao !== 'manterRetido') return { ok: true };
+      decisoes.push(c);
+      if (modo === 'fora') return { ok: false, erro: 'Sistema ocupado (frase inventada).' };
+      if (c.idRetencao === 'r2') return { ok: false, recusa: true, erro: 'Este veículo já foi liberado.' };
+      itens = itens.filter(function (i) { return i.id !== c.idRetencao; });
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Você tem 2', '#janelaRetidos');
+    await p.click('#janelaRetidos [data-acao="verRetidos"]'); await p.click('[data-acao="verRetido"][data-id="r1"]');
+    await p.check('#retidoCiencia'); await p.fill('#retidoMotivo', 'Conserto feito, com foto.');
+    var escolha = p.waitForEvent('filechooser'); await p.click('[data-acao="fotoDaProva"]');
+    await (await escolha).setFiles({ name: 'conserto.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') });
+    await p.waitForSelector('#retidoProvaVai');
+    await a.ctx.setOffline(true); await p.waitForSelector('#retidoSemSinal');
+    await p.click('[data-acao="liberarRetido"]'); await p.waitForSelector('.ret-esperando');
+    await esperarTexto(p, 'continua retido. Sobe sozinha');
+    afirmar(decisoes.length === 0, 'sem sinal nada sai');
+    if (process.env.CAPTURA) await capturar(p, 'fila-sem-sinal');
+    await p.click('[data-acao="verRetido"][data-id="r1"]'); await p.waitForSelector('.ret-esperando');
+    afirmar(!(await p.$('[data-acao="liberarRetido"]')), 'com a decisão guardada não se decide de novo');
+    await a.ctx.setOffline(false); await esperarTexto(p, 'Sistema ocupado (frase inventada).');
+    await p.reload(); await p.waitForSelector('.ret-esperando');
+    afirmar(decisoes.length >= 1 && itens.length === 2, 'falha passageira: continua guardada depois de fechar o App');
+    modo = 'ok'; await p.reload(); await p.waitForSelector('.ret-enviada'); await esperarTexto(p, 'Veículo AAA0A00 liberado.');
+    var ultima = decisoes[decisoes.length - 1];
+    afirmar(ultima.idRetencao === 'r1' && ultima.ciencia === true && ultima.prova.arquivo.base64.length > 20, 'a foto e a decisão sobem inteiras');
+    await p.click('#janelaRetidos [data-acao="retidosAgoraNao"]'); // o App reaberto pergunta de novo pelo que ainda está retido
+    await p.click('.ret-enviada [data-acao="apagarDecisao"]'); await p.waitForSelector('.ret-enviada', { state: 'detached' });
+    await p.click('[data-acao="verRetidos"]'); await p.click('[data-acao="verRetido"][data-id="r2"]');
+    await a.ctx.setOffline(true); await p.selectOption('#retidoRazao', 'Outro'); await p.fill('#retidoMotivo', 'Peça pedida ao fornecedor.');
+    await p.click('[data-acao="manterRetido"]'); await p.waitForSelector('.ret-esperando');
+    await a.ctx.setOffline(false); await p.waitForSelector('.ret-recusada'); await esperarTexto(p, 'não foi aceita: Este veículo já foi liberado.');
+    await p.click('.ret-recusada [data-acao="apagarDecisao"]'); await p.waitForSelector('.ret-recusada', { state: 'detached' });
   };
 
   /* Baixa das pendências (840): marca o que foi consertado; o que sobra avisa antes; sem lista, o campo nem vai. */
