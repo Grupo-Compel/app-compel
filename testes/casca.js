@@ -4531,6 +4531,8 @@ TESTES.T145_veiculo_retido_chave_ligada_depois_da_lista = async function () {
     await p.click('[data-acao="liberarRetido"]'); await esperarTexto(p, 'Falta a prova do conserto');
     await p.waitForSelector('#retidoOs'); await p.waitForSelector('#retidoRazao option:nth-child(2)', { state: 'attached' });
     afirmar((await p.inputValue('#retidoMotivo')) === 'Conserto feito na oficina da base.', 'o motivo escrito continua');
+    await p.hover('[data-acao="fotoDaProva"]');
+    afirmar(await p.evaluate(function () { return getComputedStyle(document.querySelector('[data-acao="fotoDaProva"]')).backgroundColor === 'rgba(0, 0, 0, 0)'; }), 'o botão da foto continua legível com o dedo em cima');
     if (process.env.CAPTURA) await capturar(p, 'chave-ligada-depois');
   };
 
