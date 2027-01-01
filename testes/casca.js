@@ -4646,6 +4646,52 @@ TESTES.T145_veiculo_retido_fila_velha_pede_confirmacao = async function () {
     afirmar(f.decisoes.join() === 'liberarRetido r1', 'depois de confirmar, sobe');
   };
 
+TESTES.T145_veiculo_retido_fila_recusa_do_servidor_nao_repete = async function () {
+    var f = await comFilaDeRetidos(), p = f.p, base2 = f.S.responder, corpos = [], listas = 0, recusa = 'Depois da sua decisão este veículo foi mantido retido por outra pessoa.';
+    f.S.responder = function (c) {
+      if (c.acao === 'retidos') listas++;
+      if (c.acao === 'liberarRetido') { corpos.push(c); return { ok: false, recusa: true, erro: recusa }; }
+      return base2(c);
+    };
+    await f.a.ctx.setOffline(true); await f.decidir('r1', 'liberarRetido');
+    var antes = new Date().toISOString(), listasAntes = listas;
+    await pausa(1100); await f.a.ctx.setOffline(false); await p.waitForSelector('.ret-recusada'); await pausa(800);
+    afirmar((await texto(p, '#corpo')).indexOf(recusa) >= 0, 'mostra a frase do servidor');
+    afirmar(corpos[0].decididoEm <= antes && corpos[0].enviadoEm > antes && corpos[0].idRetencao === 'r1', 'vão a hora da decisão, a do envio e a retenção: ' + corpos[0].decididoEm + ' ' + corpos[0].enviadoEm);
+    afirmar(listas > listasAntes, 'a lista é buscada de novo');
+    await f.a.ctx.setOffline(true); await f.a.ctx.setOffline(false); await p.evaluate(function () { return retEnviar(); }); await pausa(800);
+    afirmar(corpos.length === 1, 'não tenta de novo: ' + corpos.length);
+    var guardado = await p.evaluate(function () { return retBanco.listar('envios').then(function (l) { return JSON.stringify(l); }); });
+    afirmar(guardado.indexOf('base64') < 0, 'a recusada sai da fila sem levar a foto');
+  };
+
+TESTES.T145_veiculo_retido_fila_tirar_os_dados_com_envio_a_caminho = async function () {
+    var f = await comFilaDeRetidos(), p = f.p, base2 = f.S.responder, avisos = [];
+    p.on('dialog', function (d) { avisos.push(d.message()); });
+    f.S.responder = function (c) { if (c.acao === 'liberarRetido') { f.decisoes.push(c.acao + ' ' + c.idRetencao); return { ok: false, erro: 'depois' }; } return base2(c); };
+    await f.a.ctx.setOffline(true); await f.decidir('r1', 'liberarRetido'); await f.decidir('r2', 'liberarRetido');
+    f.S.demora = 2500; await f.a.ctx.setOffline(false); await pausa(700);
+    await p.click('[data-aba="perfil"]'); await p.click('[data-acao="esquecer"]');
+    await esperarTexto(p, 'Seus dados saíram deste celular'); await pausa(4000);
+    afirmar(/a outra.*apagada/.test(avisos.join(' ')), 'o aviso diz que a que espera é apagada: ' + avisos.join(' | '));
+    var n = await p.evaluate(function () { return retBanco.listar('envios').then(function (l) { return (l || []).length; }); });
+    afirmar(n === 0, 'a resposta que chegou depois não regrava a decisão: ' + n);
+    f.S.demora = 0; await entrarCpf(p, formatado(f.x.cpf), 'senha-da-ana'); await pausa(2000);
+    afirmar(f.decisoes.join() === 'liberarRetido r1', 'nada sobe quando a pessoa volta: ' + f.decisoes.join());
+  };
+
+TESTES.T145_veiculo_retido_fila_cada_tentativa_com_a_sua_hora = async function () {
+    var f = await comFilaDeRetidos(), p = f.p, base2 = f.S.responder, corpos = [];
+    f.S.responder = function (c) { if (c.acao === 'liberarRetido') { corpos.push(c); return corpos.length === 1 ? { ok: false, erro: 'depois' } : { ok: true }; } return base2(c); };
+    await f.a.ctx.setOffline(true); await f.decidir('r1', 'liberarRetido');
+    await pausa(1100); await f.a.ctx.setOffline(false); await pausa(1500);
+    var entre = new Date().toISOString(); await pausa(1100);
+    await p.evaluate(function () { return retEnviar(); }); await pausa(1500);
+    afirmar(corpos.length === 2, 'duas tentativas: ' + corpos.length);
+    afirmar(corpos[0].decididoEm === corpos[1].decididoEm && corpos[0].decididoEm < corpos[0].enviadoEm, 'a hora da decisão não muda: ' + corpos[0].decididoEm + ' ' + corpos[1].decididoEm);
+    afirmar(corpos[0].enviadoEm < entre && corpos[1].enviadoEm > entre, 'cada tentativa leva a hora em que saiu: ' + corpos[0].enviadoEm + ' ' + corpos[1].enviadoEm);
+  };
+
   /* Baixa das pendências (840): marca o que foi consertado; o que sobra avisa antes; sem lista, o campo nem vai. */
 TESTES.T145_veiculo_retido_baixa_das_pendencias = async function () {
     var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };

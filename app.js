@@ -437,7 +437,8 @@ function esquecerNesteCelular() {
   if (!E.atual || E.atual.chave !== quem) return null;
   var decisoes = retEsperando().length;
   var indo = retEsperando().some(function (x) { return RET.indo === retMarca(x); });
-  if (indo && !window.confirm('Uma decisão de veículo retido está sendo enviada agora e pode já ter chegado. Tirar os seus dados mesmo assim?')) return null;
+  var outras = indo ? decisoes - 1 : 0;
+  if (indo && !window.confirm('Uma decisão de veículo retido está sendo enviada agora e pode já ter chegado.' + (outras > 0 ? ' Há também ' + (outras === 1 ? 'a outra, que não foi enviada e é apagada' : outras + ' outras, que não foram enviadas e são apagadas') + ': o veículo continua retido.' : '') + ' Tirar os seus dados mesmo assim?')) return null;
   if (decisoes && !indo && !window.confirm((decisoes === 1 ? 'Há 1 decisão de veículo retido' : 'Há ' + decisoes + ' decisões de veículo retido') + ' que não foi enviada. Se tirar agora os seus dados, ela é apagada e o veículo continua retido. Tirar mesmo assim?')) return null;
   // A foto de correção não sobe depois: sai junto com os dados. Quem quer mandar desiste aqui.
   if (fotos && !window.confirm((fotos === 1 ? 'Há 1 foto de correção' : 'Há ' + fotos + ' fotos de correção') + ' que não foi enviada. Se tirar agora os seus dados, ela é apagada. Tirar mesmo assim?')) return null;
@@ -1433,6 +1434,9 @@ function tituloDoRetido(x) { return esc(x.placa) + (x.base ? ' · ' + esc(x.base
 var RET = { envios: [], enviando: null, repetir: false, indo: '', apagadas: {} };
 var RET_VALE_SOZINHA_MS = 24 * 36e5;
 function retMarca(x) { return x.id + '|' + x.quando; }
+/* As duas horas são do relógio do celular: o servidor usa a diferença, e assim relógio errado não engana a conferência de
+   "alguém manteve o veículo depois da sua decisão". */
+function retComEnvio(corpo) { return Object.assign({ enviadoEm: new Date().toISOString() }, corpo); }
 function retVencida(x) { return Date.now() - new Date(x.confirmada || x.quando).getTime() > RET_VALE_SOZINHA_MS; }
 /* Tira na hora: a marca vale para o envio que está para começar, antes mesmo de o banco apagar. */
 function retTirar(x) {
@@ -1470,7 +1474,7 @@ function retEnviar() {
           if (!agora || agora.quando !== x.quando || agora.estado !== 'esperando' || RET.apagadas[retMarca(x)]) return null;
           if (!E.atual || E.atual.chave !== x.chave || retVencida(agora)) return null;
           x = agora; RET.indo = retMarca(x); mexeu = true; retRedesenhar();
-          return cascaPostarComSessaoEm(blocoDosRetidos(p), p, cascaMatricula(p.matricula), x.corpo, x.corpo.prova && x.corpo.prova.arquivo ? 60000 : undefined).then(function (r) {
+          return cascaPostarComSessaoEm(blocoDosRetidos(p), p, cascaMatricula(p.matricula), retComEnvio(x.corpo), x.corpo.prova && x.corpo.prova.arquivo ? 60000 : undefined).then(function (r) {
             if (r.ok === true) {
               x.estado = 'enviado'; x.corpo = { acao: x.corpo.acao }; x.erro = r.recado || '';
               var R = E.retidos;
@@ -1479,11 +1483,20 @@ function retEnviar() {
                 if (x.corpo.acao === 'liberarRetido' && R.itens) R.itens = R.itens.filter(function (i) { return i.id !== x.idRetencao; });
               }
             } else {
-              if (r.recusa) { x.estado = 'recusado'; if (r.faltaAProva && E.retidos && E.retidos.chave === x.chave) E.retidos.prova = true; }
+              if (r.recusa) {
+                // Recusada sai da fila (e larga a foto): fica só o aviso, e o veículo é buscado de novo.
+                x.estado = 'recusado'; x.corpo = { acao: x.corpo.acao };
+                var Q = E.retidos;
+                if (Q && Q.chave === x.chave) { if (r.faltaAProva) Q.prova = true; Q.versao = (Q.versao || 0) + 1; Q.buscando = false; Q.quando = 0; }
+              }
               if (r.semRede) semRede = true;
               x.erro = r.semRede || r.servidorFora ? '' : r.erro || '';
             }
-            return retBanco.gravar('envios', x).then(function () { RET.indo = ''; });
+            // Apagada ("tirar os meus dados") ou trocada enquanto a resposta vinha: não se regrava, senão subiria de novo.
+            return retBanco.ler('envios', x.id).then(function (ainda) {
+              if (!ainda || ainda.quando !== x.quando || RET.apagadas[retMarca(x)]) return null;
+              return retBanco.gravar('envios', x);
+            }).then(function () { RET.indo = ''; });
           }, function () { semRede = true; RET.indo = ''; });
         });
       });
@@ -1491,7 +1504,7 @@ function retEnviar() {
   }).then(retLerFila).then(soltar, soltar);
   function soltar() {
     RET.enviando = null; RET.indo = '';
-    if (mexeu) { retRedesenhar(); if (E.tela !== 'retido') buscarRetidos(true); }
+    if (mexeu) { retRedesenhar(); buscarRetidos(true); }
     if (RET.repetir) { RET.repetir = false; return retEnviar(); }
   }
   RET.enviando = tudo;
@@ -1575,7 +1588,7 @@ function telaRetido() {
   return '<div class="conteudo"><p class="etiqueta n-secao app-sem-margem">' + tituloDoRetido(x) + '</p>' + (comSinal() ? '' : '<div class="aviso atencao" id="retidoSemSinal">Sem sinal: pode decidir. Fica guardado neste celular e o veículo CONTINUA RETIDO até subir.</div>') +
     '<div class="cartao app-retido">' + (c.foto ? '<img class="app-retido-foto" id="retidoFoto" src="' + esc(c.foto) + '" alt="Foto do item">' : x.temFoto ? '<p class="app-data" id="retidoSemFoto">' + esc(c.semFoto || 'Buscando a foto…') + '</p>' : '') +
     '<b>' + esc(x.itens) + '</b><p class="app-texto">Checklist veicular' + (x.quem ? ' · ' + esc(x.quem) : '') + (diaEHora(x.retidaEm) ? ' ' + diaEHora(x.retidaEm) : '') + '</p>' + quemManteve(x) + '</div>' +
-    (guardada ? htmlDaDecisao(guardada) + '<p class="app-data">Decidir de novo substitui a decisão guardada.</p>' : '') +
+    (guardada ? htmlDaDecisao(guardada) + (guardada.estado === 'esperando' ? '<p class="app-data">Decidir de novo substitui a decisão guardada.</p>' : '') : '') +
     '<div class="cartao">' + mensagens() + '<label class="app-ciencia"><input type="checkbox" id="retidoCiencia"' + (c.ciencia ? ' checked' : '') + '><span>Declaro que sei do risco de liberar o veículo antes do reparo concluído e assumo a responsabilidade pela liberação.</span></label>' +
     campoDasPendencias(c) + (R.prova ? campoDoConserto(c) : '') +
     '<div class="campo"><label for="retidoMotivo">Por que está liberando ou mantendo?</label><textarea id="retidoMotivo" rows="3" class="app-texto-longo">' + esc(c.motivo) + '</textarea></div>' +
@@ -1622,14 +1635,14 @@ function decidirRetido(liberar) {
   if (anterior && RET.indo === retMarca(anterior)) return mostrarErro('A decisão anterior já saiu do celular: espere a resposta.');
   if (anterior) retTirar(anterior);
   E.ocupado = true; E.erro = ''; desenhar();
-  var corpo = { acao: liberar ? 'liberarRetido' : 'manterRetido', idRetencao: x.id, motivo: motivo };
+  var corpo = { acao: liberar ? 'liberarRetido' : 'manterRetido', idRetencao: x.id, motivo: motivo, decididoEm: new Date().toISOString() };
   if (liberar) corpo.ciencia = true;
   // A foto vale mais que o número quando há as duas.
   if (R.prova && liberar) corpo.prova = c.prova ? { arquivo: { tipo: 'image/jpeg', base64: c.prova.split(',')[1] } } : { os: c.os.trim() };
   if (R.prova && !liberar) corpo.razao = c.razao;
   if (liberar && lista.length) corpo.pendenciasConsertadas = feitas.map(function (p) { return p.id; });
   if (!comSinal()) { E.ocupado = false; return retGuardar(x, corpo); }
-  pedirAosRetidos(corpo, corpo.prova && corpo.prova.arquivo ? 60000 : undefined).then(function (r) {
+  pedirAosRetidos(retComEnvio(corpo), corpo.prova && corpo.prova.arquivo ? 60000 : undefined).then(function (r) {
     E.ocupado = false;
     if (retidosDaPessoa() !== R || E.tela !== 'retido' || R.caso !== c) return desenhar();
     if (!r || r.ok !== true) {
