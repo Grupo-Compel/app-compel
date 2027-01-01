@@ -4457,6 +4457,48 @@ TESTES.T144_veiculo_retido_avisa_libera_e_mantem = async function () {
     await p.goBack(); await esperarTexto(p, 'Acesso rápido');
   };
 
+  /* Prova na baixa (840, Segurança 801): com provaNaBaixa=true, liberar pede foto ou OS e manter pede motivo da lista. */
+TESTES.T145_veiculo_retido_pede_prova_na_baixa = async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page, decisoes = [], recusar = true;
+    var itens = ['r1', 'r2', 'r3'].map(function (id, i) { return { id: id, placa: 'AAA0A0' + i, base: 'Base Exemplo', itens: 'Item inventado', retidaEm: '2026-12-23T11:40:00.000Z', quem: '', rodouRetida: null, temFoto: false }; });
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sg-ana', valeAte: new Date(Date.now() + 864e5).toISOString(), perfil: 'INSPETOR' };
+      if (c.acao === 'retidos') return { ok: true, rodouConferido: true, itens: itens, provaNaBaixa: true, motivosDeManter: ['Aguardando peça', 'Outro'] };
+      if (c.acao === 'liberarRetido' || c.acao === 'manterRetido') {
+        decisoes.push(c);
+        if (recusar) { recusar = false; return { ok: false, recusa: true, faltaAProva: true, erro: 'Falta a prova do conserto (frase inventada).' }; }
+        itens = itens.filter(function (i) { return i.id !== c.idRetencao; });
+        return { ok: true };
+      }
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Você tem 3 veículos retidos', '#janelaRetidos');
+    await p.click('#janelaRetidos [data-acao="verRetidos"]'); await p.click('[data-acao="verRetido"][data-id="r1"]');
+    await p.check('#retidoCiencia'); await p.fill('#retidoMotivo', 'Conserto feito na oficina da base.');
+    await p.click('[data-acao="liberarRetido"]'); await esperarTexto(p, 'tire a foto do conserto');
+    if (process.env.CAPTURA) await capturar(p, 'prova-falta');
+    await p.click('[data-acao="manterRetido"]'); await esperarTexto(p, 'Escolha na lista');
+    afirmar(decisoes.length === 0, 'sem prova e sem motivo da lista nada sai');
+    await p.fill('#retidoOs', 'OM-123');
+    await p.click('[data-acao="liberarRetido"]'); await esperarTexto(p, 'Falta a prova do conserto (frase inventada).');
+    afirmar((await p.inputValue('#retidoOs')) === 'OM-123', 'a recusa não apaga o que foi escrito');
+    await p.click('[data-acao="liberarRetido"]'); await esperarTexto(p, 'liberado.');
+    afirmar(decisoes[1].prova && decisoes[1].prova.os === 'OM-123' && !decisoes[1].prova.arquivo, 'vai o número da OS: ' + JSON.stringify(decisoes[1]));
+    await p.click('[data-acao="verRetido"][data-id="r2"]');
+    await p.check('#retidoCiencia'); await p.fill('#retidoMotivo', 'Conserto feito, com foto.');
+    var escolha = p.waitForEvent('filechooser'); await p.click('[data-acao="fotoDaProva"]');
+    await (await escolha).setFiles({ name: 'conserto.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') });
+    await p.waitForSelector('#retidoProvaVai');
+    if (process.env.CAPTURA) await capturar(p, 'prova-foto');
+    await p.click('[data-acao="liberarRetido"]'); await esperarTexto(p, 'liberado.');
+    afirmar(decisoes[2].prova.arquivo.tipo === 'image/jpeg' && decisoes[2].prova.arquivo.base64.indexOf('data:') < 0, 'a foto vai em jpeg, sem o prefixo');
+    await p.click('[data-acao="verRetido"][data-id="r3"]');
+    await p.selectOption('#retidoRazao', 'Aguardando peça'); await p.fill('#retidoMotivo', 'Peça pedida ao fornecedor.');
+    await p.click('[data-acao="manterRetido"]'); await esperarTexto(p, 'continua retido');
+    afirmar(decisoes[3].razao === 'Aguardando peça' && !decisoes[3].prova, 'manter leva o motivo da lista, sem prova');
+  };
+
   /* A lista pedida antes da decisão pode chegar depois dela (sinal fraco): não pode trazer de volta o veículo já liberado. */
 TESTES.T145_veiculo_retido_lista_atrasada_nao_volta_com_o_liberado = async function () {
     var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };

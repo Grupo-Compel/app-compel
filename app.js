@@ -1052,7 +1052,7 @@ var AJUDAS = {
   correcao: 'Tire a foto da correção e toque em "Enviar para conferência". Para mandar mais de uma foto, use "Salvar e acrescentar outra foto" e envie a última pelo botão de conferência. Sem sinal, a foto fica neste celular e sobe quando houver internet, com o App aberto.',
   carro: 'O documento e os laudos do carro que você dirige. O App baixa com internet e eles abrem sem ela; a data mostra quando cada um foi baixado. Trocou de carro, os do anterior saem do celular na próxima vez com internet. Na fiscalização vale o documento impresso que está no carro.',
   retidos: 'Veículos que o checklist reteve e que você pode liberar. Toque em "Ver o caso" para decidir. Precisa de sinal.',
-  retido: 'Liberar pede a declaração marcada e o motivo. Manter retido pede o motivo. As duas escolhas ficam registradas com o seu nome, a data e a hora. Precisa de sinal.',
+  retido: 'Liberar pede a declaração marcada e o motivo. Manter retido pede o motivo. Quando aparecerem os campos, liberar pede também a foto do conserto ou o número da ordem de serviço, e manter pede o motivo da lista. As duas escolhas ficam registradas com o seu nome, a data e a hora. Precisa de sinal.',
   entrar: 'Entre com o seu CPF e a mesma senha do Portal. Quem já entrou neste celular aparece na lista: toque no seu nome e digite só a senha. Sem sinal, só entra quem já entrou neste celular com sinal antes. A entrada vale até o fim do dia; amanhã o app pede a senha de novo. Se o seu cadastro pedir a matrícula, o campo aparece embaixo da senha depois do primeiro "Entrar": digite só o número, como está no crachá ou no contracheque. Errar gasta uma das tentativas.',
   primeiro: 'Primeira vez no app ou no Portal: digite o CPF e crie a senha. Se o app pedir o seu e-mail, é para ele que vai uma senha nova no dia em que você esquecer a sua. Depois do toque em criar, o app pode perguntar se o e-mail da sua ficha está certo, pedir o código que chegou nele ou a sua data de nascimento. Se o e-mail não estiver certo, informe a data de nascimento, os 4 últimos números da conta do salário e o e-mail novo. Precisa de sinal.',
   trocar: 'Você entrou com uma senha temporária. Crie agora a sua senha, que vale também para o Portal.',
@@ -1357,9 +1357,9 @@ function blocoDosRetidos(p) {
 }
 function retidosDaPessoa() { return E.retidos && E.atual && E.retidos.chave === E.atual.chave ? E.retidos : null; }
 function quantosRetidos() { var R = retidosDaPessoa(); return R && R.itens ? R.itens.length : 0; }
-function pedirAosRetidos(corpo) {
+function pedirAosRetidos(corpo, ms) {
   var p = pessoaAtual();
-  return cascaPostarComSessaoEm(blocoDosRetidos(p), p, cascaMatricula(p.matricula), corpo);
+  return cascaPostarComSessaoEm(blocoDosRetidos(p), p, cascaMatricula(p.matricula), corpo, ms);
 }
 function buscarRetidos(forcar) {
   var p = pessoaAtual();
@@ -1377,7 +1377,7 @@ function buscarRetidos(forcar) {
     if (r && r.ok === true && Array.isArray(r.itens)) {
       // A janela aparece uma vez por abertura do app (o desenho): só na primeira lista que chega.
       if (R.itens === null && r.itens.length && E.tela !== 'retidos' && E.tela !== 'retido') R.perguntar = true;
-      R.itens = r.itens; R.conferido = r.rodouConferido !== false; R.erro = ''; R.quando = Date.now();
+      R.itens = r.itens; R.conferido = r.rodouConferido !== false; R.prova = r.provaNaBaixa === true; R.motivos = Array.isArray(r.motivosDeManter) ? r.motivosDeManter : []; R.erro = ''; R.quando = Date.now();
     } else {
       // Chave desligada ou servidor sem a ação: a tela fica como se não existisse. O erro só aparece na lista.
       R.erro = (r && r.erro) || 'Não consegui buscar os veículos retidos.';
@@ -1435,7 +1435,7 @@ function casoRetido() {
 }
 function abrirCasoRetido(id) {
   var R = retidosDaPessoa(); if (!R) return;
-  R.caso = { id: id, ciencia: false, motivo: '', foto: '', semFoto: '' };
+  R.caso = { id: id, ciencia: false, motivo: '', foto: '', semFoto: '', prova: '', os: '', razao: '' };
   irPara('retido');
   var caso = R.caso, x = casoRetido();
   if (!x || !x.temFoto) return;
@@ -1449,27 +1449,53 @@ function abrirCasoRetido(id) {
 function telaRetido() {
   var x = casoRetido();
   if (!x) return telaRetidos();
-  var c = retidosDaPessoa().caso, travado = E.ocupado || !comSinal() ? ' disabled' : '';
+  var R = retidosDaPessoa(), c = R.caso, travado = E.ocupado || !comSinal() ? ' disabled' : '';
   return '<div class="conteudo"><p class="etiqueta n-secao app-sem-margem">' + tituloDoRetido(x) + '</p>' + (comSinal() ? '' : '<div class="aviso atencao">Sem sinal: decidir precisa de sinal.</div>') +
     '<div class="cartao app-retido">' + (c.foto ? '<img class="app-retido-foto" id="retidoFoto" src="' + esc(c.foto) + '" alt="Foto do item">' : x.temFoto ? '<p class="app-data" id="retidoSemFoto">' + esc(c.semFoto || 'Buscando a foto…') + '</p>' : '') +
     '<b>' + esc(x.itens) + '</b><p class="app-texto">Checklist veicular' + (x.quem ? ' · ' + esc(x.quem) : '') + (diaEHora(x.retidaEm) ? ' ' + diaEHora(x.retidaEm) : '') + '</p>' + quemManteve(x) + '</div>' +
     '<div class="cartao">' + mensagens() + '<label class="app-ciencia"><input type="checkbox" id="retidoCiencia"' + (c.ciencia ? ' checked' : '') + '><span>Declaro que sei do risco de liberar o veículo antes do reparo concluído e assumo a responsabilidade pela liberação.</span></label>' +
+    (R.prova ? campoDoConserto(c) : '') +
     '<div class="campo"><label for="retidoMotivo">Por que está liberando ou mantendo?</label><textarea id="retidoMotivo" rows="3" class="app-texto-longo">' + esc(c.motivo) + '</textarea></div>' +
     '<button type="button" class="btn" data-acao="liberarRetido"' + travado + '>Liberar veículo</button><button type="button" class="btn secundario" data-acao="manterRetido"' + travado + '>Manter retido</button></div></div>';
+}
+/* Prova na baixa (840): só aparece quando o servidor da Segurança pede (chave ligada lá). */
+var TETO_DA_PROVA = 850 * 1024;
+function campoDoConserto(c) {
+  var R = retidosDaPessoa();
+  return '<div class="campo"><label>Para liberar: foto do conserto ou número da ordem de serviço</label>' +
+    (c.prova ? '<p class="app-print" id="retidoProvaVai">Foto anexada. <button type="button" class="link-texto" data-acao="tirarProva">tirar</button></p>'
+      : '<button type="button" class="btn fantasma" data-acao="fotoDaProva"' + (E.ocupado ? ' disabled' : '') + '>Tirar foto do conserto</button>') +
+    '<input type="text" id="retidoOs" inputmode="text" autocomplete="off" maxlength="20" placeholder="Número da ordem, ex.: OM-123" aria-label="Número da ordem de serviço" value="' + esc(c.os) + '"></div>' +
+    '<div class="campo"><label for="retidoRazao">Para manter retido: qual o motivo?</label><select id="retidoRazao"><option value="">Escolha</option>' +
+    (R.motivos || []).map(function (m) { return '<option' + (m === c.razao ? ' selected' : '') + '>' + esc(m) + '</option>'; }).join('') + '</select></div>';
+}
+function anexarProva(arquivo) {
+  var R = retidosDaPessoa(), c = R && R.caso; if (!arquivo || !c) return;
+  E.ocupado = true; E.erro = ''; desenhar();
+  return cascaReduzirFoto(arquivo, [1600, 1200, 900], TETO_DA_PROVA, null).then(function (r) {
+    return new Promise(function (ok, falha) { var fr = new FileReader(); fr.onload = function () { ok(fr.result); }; fr.onerror = falha; fr.readAsDataURL(r.blob); });
+  }).then(function (url) { E.ocupado = false; c.prova = url; desenhar(); }, function () { E.ocupado = false; mostrarErro('Não consegui ler essa foto. Tire outra.'); });
 }
 function decidirRetido(liberar) {
   var x = casoRetido(); if (!x || E.ocupado) return;
   var R = retidosDaPessoa(), c = R.caso, motivo = c.motivo.trim();
   if (liberar && !c.ciencia) return mostrarErro('Marque a declaração de ciência antes de liberar.');
+  if (R.prova && liberar && !c.prova && !c.os.trim()) return mostrarErro('Para liberar, tire a foto do conserto ou escreva o número da ordem de serviço.');
+  if (R.prova && !liberar && !c.razao) return mostrarErro('Escolha na lista o motivo de manter retido.');
   if (motivo.length < 10) return mostrarErro('Escreva o motivo (pelo menos uma frase).');
   if (!comSinal()) return mostrarErro('Sem sinal: decidir precisa de sinal.');
   E.ocupado = true; E.erro = ''; desenhar();
   var corpo = { acao: liberar ? 'liberarRetido' : 'manterRetido', idRetencao: x.id, motivo: motivo };
   if (liberar) corpo.ciencia = true;
-  pedirAosRetidos(corpo).then(function (r) {
+  // A foto vale mais que o número quando há as duas.
+  if (R.prova && liberar) corpo.prova = c.prova ? { arquivo: { tipo: 'image/jpeg', base64: c.prova.split(',')[1] } } : { os: c.os.trim() };
+  if (R.prova && !liberar) corpo.razao = c.razao;
+  pedirAosRetidos(corpo, corpo.prova && corpo.prova.arquivo ? 60000 : undefined).then(function (r) {
     E.ocupado = false;
     if (retidosDaPessoa() !== R || E.tela !== 'retido' || R.caso !== c) return desenhar();
     if (!r || r.ok !== true) {
+      // A chave foi ligada depois da lista: os campos aparecem agora e a lista é buscada de novo para trazer os motivos.
+      if (r && r.faltaAProva) { R.prova = true; buscarRetidos(true); }
       // Sem resposta, não dá para saber se gravou: a lista é buscada de novo ao voltar, e nada fica na fila.
       R.quando = 0;
       return mostrarErro(r && (r.semRede || r.servidorFora) ? 'Sem resposta do sistema. Volte à lista para conferir antes de tentar de novo.' : (r && r.erro) || 'O sistema não registrou.');
@@ -2039,6 +2065,8 @@ document.addEventListener('click', function (ev) {
   if (a === 'verRetidos') { if (E.retidos) E.retidos.perguntar = false; return irPara('retidos'); }
   if (a === 'retidosAgoraNao') { if (E.retidos) E.retidos.perguntar = false; return desenhar(); }
   if (a === 'verRetido') return abrirCasoRetido(b.getAttribute('data-id'));
+  if (a === 'fotoDaProva') { var cam = document.createElement('input'); cam.type = 'file'; cam.accept = 'image/*'; cam.setAttribute('capture', 'environment'); cam.id = 'retidoCamera'; cam.hidden = true; var velha = $('retidoCamera'); if (velha) velha.remove(); document.body.appendChild(cam); cam.onchange = function () { anexarProva(cam.files && cam.files[0]); cam.remove(); }; return cam.click(); }
+  if (a === 'tirarProva') { if (retidosDaPessoa() && retidosDaPessoa().caso) retidosDaPessoa().caso.prova = ''; return desenhar(); }
   if (a === 'liberarRetido') return decidirRetido(true);
   if (a === 'manterRetido') return decidirRetido(false);
   if (a === 'relatar') return irRelato();
@@ -2056,8 +2084,9 @@ document.addEventListener('click', function (ev) {
   if (a === 'esquecer') return esquecerNesteCelular();
 });
 document.addEventListener('input', function (ev) {
-  if ((ev.target.id === 'retidoMotivo' || ev.target.id === 'retidoCiencia') && retidosDaPessoa() && retidosDaPessoa().caso) {
-    if (ev.target.id === 'retidoMotivo') retidosDaPessoa().caso.motivo = ev.target.value; else retidosDaPessoa().caso.ciencia = ev.target.checked;
+  var campoDoRetido = { retidoMotivo: 'motivo', retidoCiencia: 'ciencia', retidoOs: 'os', retidoRazao: 'razao' }[ev.target.id];
+  if (campoDoRetido && retidosDaPessoa() && retidosDaPessoa().caso) {
+    retidosDaPessoa().caso[campoDoRetido] = campoDoRetido === 'ciencia' ? ev.target.checked : ev.target.value;
     return;
   }
   if (ev.target && ev.target.id === 'cpf') { ev.target.value = mascaraDoCpf(ev.target.value); largarProvaDeOutroCpf(ev.target); }
