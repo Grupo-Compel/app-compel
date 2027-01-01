@@ -4558,7 +4558,6 @@ TESTES.T145_veiculo_retido_sem_sinal_guarda_e_sobe = async function () {
     afirmar(decisoes.length === 0, 'sem sinal nada sai');
     if (process.env.CAPTURA) await capturar(p, 'fila-sem-sinal');
     await p.click('[data-acao="verRetido"][data-id="r1"]'); await p.waitForSelector('.ret-esperando');
-    afirmar(!(await p.$('[data-acao="liberarRetido"]')), 'com a decisão guardada não se decide de novo');
     await a.ctx.setOffline(false); await esperarTexto(p, 'Sistema ocupado (frase inventada).');
     await p.reload(); await p.waitForSelector('.ret-esperando');
     afirmar(decisoes.length >= 1 && itens.length === 2, 'falha passageira: continua guardada depois de fechar o App');
@@ -4572,6 +4571,79 @@ TESTES.T145_veiculo_retido_sem_sinal_guarda_e_sobe = async function () {
     await p.click('[data-acao="manterRetido"]'); await p.waitForSelector('.ret-esperando');
     await a.ctx.setOffline(false); await p.waitForSelector('.ret-recusada'); await esperarTexto(p, 'não foi aceita: Este veículo já foi liberado.');
     await p.click('.ret-recusada [data-acao="apagarDecisao"]'); await p.waitForSelector('.ret-recusada', { state: 'detached' });
+  };
+
+  /* As travas da fila de decisões (840; Revisão 2 nº 4093 e Linha, 01/01/2027). */
+async function comFilaDeRetidos() {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page, decisoes = [];
+    var itens = ['r1', 'r2'].map(function (id, i) { return { id: id, placa: 'AAA0A0' + i, base: 'Base Exemplo', itens: 'Item inventado', retidaEm: '2026-12-23T11:40:00.000Z', quem: '', rodouRetida: null, temFoto: false }; });
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sg-' + x.L.pedidos.length, valeAte: new Date(Date.now() + 864e5).toISOString(), perfil: 'INSPETOR' };
+      if (c.acao === 'retidos') return { ok: true, rodouConferido: true, itens: itens };
+      if (c.acao === 'liberarRetido' || c.acao === 'manterRetido') decisoes.push(c.acao + ' ' + c.idRetencao);
+      return { ok: true };
+    };
+    p.on('dialog', function (d) { d.accept(); });
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Você tem 2', '#janelaRetidos');
+    await p.click('#janelaRetidos [data-acao="verRetidos"]');
+    return { S: S, x: x, a: a, p: p, decisoes: decisoes,
+      decidir: async function (id, acao) {
+        await p.click('[data-acao="verRetido"][data-id="' + id + '"]');
+        if (acao === 'liberarRetido') await p.check('#retidoCiencia');
+        await p.fill('#retidoMotivo', 'Conserto conferido na oficina.'); await p.click('[data-acao="' + acao + '"]'); await p.waitForSelector('.ret-esperando');
+      } };
+  }
+  function pausa(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+
+TESTES.T145_veiculo_retido_fila_apagada_nao_sobe = async function () {
+    var f = await comFilaDeRetidos(), p = f.p;
+    await f.a.ctx.setOffline(true); await f.decidir('r1', 'liberarRetido'); await f.decidir('r2', 'liberarRetido');
+    f.S.demora = 2500; await f.a.ctx.setOffline(false); await pausa(700);
+    await p.click('.ret-esperando:has-text("AAA0A01") [data-acao="apagarDecisao"]', { timeout: 5000 });
+    await pausa(6000);
+    afirmar(f.decisoes.join() === 'liberarRetido r1', 'o que foi apagado não sobe: ' + f.decisoes.join());
+  };
+
+TESTES.T145_veiculo_retido_fila_saindo_nao_se_desfaz = async function () {
+    var f = await comFilaDeRetidos(), p = f.p;
+    await f.a.ctx.setOffline(true); await f.decidir('r1', 'liberarRetido');
+    f.S.demora = 3000; await f.a.ctx.setOffline(false); await pausa(800);
+    afirmar((await texto(p, '#corpo')).indexOf('não dá mais para desfazer') >= 0, 'a tela diz que já saiu: ' + (await texto(p, '#corpo')));
+    afirmar(!(await p.$('[data-acao="apagarDecisao"]')), 'sem botão de apagar no que está indo');
+  };
+
+TESTES.T145_veiculo_retido_fila_trocar_substitui = async function () {
+    var f = await comFilaDeRetidos(), p = f.p;
+    await f.a.ctx.setOffline(true); await f.decidir('r1', 'liberarRetido');
+    await p.click('[data-acao="verRetido"][data-id="r1"]'); await p.waitForSelector('.ret-esperando');
+    afirmar(!!(await p.$('[data-acao="manterRetido"]')), 'dá para trocar a decisão que ainda não saiu');
+    await p.fill('#retidoMotivo', 'Peça pedida ao fornecedor.'); await p.click('[data-acao="manterRetido"]'); await p.waitForSelector('.ret-esperando');
+    await f.a.ctx.setOffline(false); await p.waitForSelector('.ret-enviada'); await pausa(500);
+    afirmar(f.decisoes.join() === 'manterRetido r1', 'sobe só a última: ' + f.decisoes.join());
+  };
+
+TESTES.T145_veiculo_retido_fila_so_sobe_com_quem_decidiu = async function () {
+    var f = await comFilaDeRetidos(), p = f.p;
+    var bruno = f.x.L.criar('Bruno Teste Exemplo', { senha: 'senha-do-bruno', fuso: 'America/Campo_Grande', matricula: '99902', modulos: [] });
+    await f.a.ctx.setOffline(true); await f.decidir('r1', 'liberarRetido');
+    await p.click('[data-aba="perfil"]'); await p.click('[data-acao="sair"]');
+    await f.a.ctx.setOffline(false);
+    await entrarCpf(p, formatado(bruno), 'senha-do-bruno'); await esperarTexto(p, 'Olá, Bruno'); await pausa(1500);
+    afirmar(!f.decisoes.length, 'com outra pessoa conectada a decisão espera: ' + f.decisoes.join());
+    await p.click('[data-aba="perfil"]'); await p.click('[data-acao="sair"]');
+    await entrarCpf(p, formatado(f.x.cpf), 'senha-da-ana'); await pausa(2000);
+    afirmar(f.decisoes.join() === 'liberarRetido r1', 'com quem decidiu conectado, sobe: ' + f.decisoes.join());
+  };
+
+TESTES.T145_veiculo_retido_fila_velha_pede_confirmacao = async function () {
+    var f = await comFilaDeRetidos(), p = f.p;
+    await f.a.ctx.setOffline(true); await f.decidir('r1', 'liberarRetido');
+    await p.evaluate(function () { return retBanco.listar('envios').then(function (l) { l[0].quando = new Date(Date.now() - 25 * 36e5).toISOString(); return retBanco.gravar('envios', l[0]); }); });
+    await f.a.ctx.setOffline(false); await pausa(2000);
+    afirmar(!f.decisoes.length, 'com mais de 24 horas não sobe sozinha: ' + f.decisoes.join());
+    await p.click('[data-acao="confirmarDecisao"]', { timeout: 5000 }); await p.waitForSelector('.ret-enviada');
+    afirmar(f.decisoes.join() === 'liberarRetido r1', 'depois de confirmar, sobe');
   };
 
   /* Baixa das pendências (840): marca o que foi consertado; o que sobra avisa antes; sem lista, o campo nem vai. */

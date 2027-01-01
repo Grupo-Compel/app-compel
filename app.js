@@ -436,7 +436,9 @@ function esquecerNesteCelular() {
   var fotos = antes[0];
   if (!E.atual || E.atual.chave !== quem) return null;
   var decisoes = retEsperando().length;
-  if (decisoes && !window.confirm((decisoes === 1 ? 'Há 1 decisão de veículo retido' : 'Há ' + decisoes + ' decisões de veículo retido') + ' que não foi enviada. Se tirar agora os seus dados, ela é apagada e o veículo continua retido. Tirar mesmo assim?')) return null;
+  var indo = retEsperando().some(function (x) { return RET.indo === retMarca(x); });
+  if (indo && !window.confirm('Uma decisão de veículo retido está sendo enviada agora e pode já ter chegado. Tirar os seus dados mesmo assim?')) return null;
+  if (decisoes && !indo && !window.confirm((decisoes === 1 ? 'Há 1 decisão de veículo retido' : 'Há ' + decisoes + ' decisões de veículo retido') + ' que não foi enviada. Se tirar agora os seus dados, ela é apagada e o veículo continua retido. Tirar mesmo assim?')) return null;
   // A foto de correção não sobe depois: sai junto com os dados. Quem quer mandar desiste aqui.
   if (fotos && !window.confirm((fotos === 1 ? 'Há 1 foto de correção' : 'Há ' + fotos + ' fotos de correção') + ' que não foi enviada. Se tirar agora os seus dados, ela é apagada. Tirar mesmo assim?')) return null;
   // O que falta enviar não se perde calado: a pessoa é avisada antes e pode desistir para enviar primeiro.
@@ -1054,7 +1056,7 @@ var AJUDAS = {
   correcoes: 'Os itens de notificação que estão no seu nome para corrigir. Toque num item para ver o que fazer e mandar a foto. Item devolvido mostra o motivo; o concluído fica na lista por 30 dias.',
   correcao: 'Tire a foto da correção e toque em "Enviar para conferência". Para mandar mais de uma foto, use "Salvar e acrescentar outra foto" e envie a última pelo botão de conferência. Sem sinal, a foto fica neste celular e sobe quando houver internet, com o App aberto.',
   carro: 'O documento e os laudos do carro que você dirige. O App baixa com internet e eles abrem sem ela; a data mostra quando cada um foi baixado. Trocou de carro, os do anterior saem do celular na próxima vez com internet. Na fiscalização vale o documento impresso que está no carro.',
-  retidos: 'Veículos que o checklist reteve e que você pode liberar. Toque em "Ver o caso" para decidir. A lista precisa de sinal. Se o sinal cair na hora de decidir, a decisão fica guardada no celular e sobe depois; até lá o veículo continua retido.',
+  retidos: 'Veículos que o checklist reteve e que você pode liberar. Toque em "Ver o caso" para decidir. A lista precisa de sinal. Se o sinal cair na hora de decidir, a decisão fica guardada no celular e sobe depois, com você conectado; até lá o veículo continua retido. Passadas 24 horas, o App pergunta antes de enviar.',
   retido: 'Liberar pede a declaração marcada e o motivo. Manter retido pede o motivo. Quando aparecerem os campos, liberar pede também a foto do conserto ou o número da ordem de serviço, e manter pede o motivo da lista. Se aparecer a lista do que o carro tem pendente, marque só o que foi consertado: o resto continua aberto. As duas escolhas ficam registradas com o seu nome, a data e a hora. Precisa de sinal.',
   entrar: 'Entre com o seu CPF e a mesma senha do Portal. Quem já entrou neste celular aparece na lista: toque no seu nome e digite só a senha. Sem sinal, só entra quem já entrou neste celular com sinal antes. A entrada vale até o fim do dia; amanhã o app pede a senha de novo. Se o seu cadastro pedir a matrícula, o campo aparece embaixo da senha depois do primeiro "Entrar": digite só o número, como está no crachá ou no contracheque. Errar gasta uma das tentativas.',
   primeiro: 'Primeira vez no app ou no Portal: digite o CPF e crie a senha. Se o app pedir o seu e-mail, é para ele que vai uma senha nova no dia em que você esquecer a sua. Depois do toque em criar, o app pode perguntar se o e-mail da sua ficha está certo, pedir o código que chegou nele ou a sua data de nascimento. Se o e-mail não estiver certo, informe a data de nascimento, os 4 últimos números da conta do salário e o e-mail novo. Precisa de sinal.',
@@ -1423,9 +1425,21 @@ function janelaDosRetidos(tela) {
 function tituloDoRetido(x) { return esc(x.placa) + (x.base ? ' · ' + esc(x.base) : ''); }
 /* ---------- a decisão sem sinal (840) ----------
    Quem libera está no pátio, muitas vezes sem sinal. A decisão, com a foto, fica no banco do celular e sobe sozinha, como a
-   foto da correção (correcoes.js). Até o servidor confirmar, o veículo CONTINUA RETIDO, e a tela diz isso. Uma por retenção:
-   se já tiver sido recebida e a resposta se perdeu, o servidor recusa a repetição ("já foi liberado") e a pessoa lê. */
-var RET = { envios: [], enviando: null, repetir: false };
+   foto da correção (correcoes.js). Até o servidor confirmar, o veículo CONTINUA RETIDO, e a tela diz isso.
+   As travas (Revisão 2 nº 4093 e Linha, 01/01/2027): uma decisão por veículo, e a nova substitui a anterior; apagada não
+   sobe; a que já saiu não se apaga; só sobe com quem decidiu conectado; com mais de 24 horas, só se a pessoa confirmar.
+   Se o servidor recebeu e a resposta se perdeu, liberar de novo volta recusado ("já foi liberado"); manter de novo, depois
+   de 5 minutos, fica registrado duas vezes no histórico. */
+var RET = { envios: [], enviando: null, repetir: false, indo: '', apagadas: {} };
+var RET_VALE_SOZINHA_MS = 24 * 36e5;
+function retMarca(x) { return x.id + '|' + x.quando; }
+function retVencida(x) { return Date.now() - new Date(x.confirmada || x.quando).getTime() > RET_VALE_SOZINHA_MS; }
+/* Tira na hora: a marca vale para o envio que está para começar, antes mesmo de o banco apagar. */
+function retTirar(x) {
+  RET.apagadas[retMarca(x)] = true;
+  RET.envios = RET.envios.filter(function (y) { return retMarca(y) !== retMarca(x); });
+  return retBanco.apagar('envios', x.id);
+}
 var retBanco = cascaBanco('app-compel-retidos', 1, { envios: 'id' });
 function retLerFila() {
   return retBanco.listar('envios').then(function (l) { RET.envios = (l || []).sort(function (a, b) { return a.quando < b.quando ? -1 : 1; }); });
@@ -1449,12 +1463,14 @@ function retEnviar() {
     return RET.envios.filter(function (x) { return x.estado === 'esperando'; }).reduce(function (fila, x) {
       return fila.then(function () {
         var p = E.pessoas[x.chave];
-        if (semRede || !p || !p.sessao || !blocoDosRetidos(p)) return null;
-        return cascaPostarComSessaoEm(blocoDosRetidos(p), p, cascaMatricula(p.matricula), x.corpo, x.corpo.prova && x.corpo.prova.arquivo ? 60000 : undefined).then(function (r) {
-          // Apagada ou trocada enquanto ia: o que está guardado agora é que vale.
-          return retBanco.ler('envios', x.id).then(function (agora) {
-            if (!agora || agora.quando !== x.quando) return null;
-            mexeu = true;
+        // Só com quem decidiu conectado neste aparelho.
+        if (semRede || !E.atual || E.atual.chave !== x.chave || !p || !p.sessao || !blocoDosRetidos(p)) return null;
+        // Confere no banco na hora de sair: apagada ou trocada não sobe.
+        return retBanco.ler('envios', x.id).then(function (agora) {
+          if (!agora || agora.quando !== x.quando || agora.estado !== 'esperando' || RET.apagadas[retMarca(x)]) return null;
+          if (!E.atual || E.atual.chave !== x.chave || retVencida(agora)) return null;
+          x = agora; RET.indo = retMarca(x); mexeu = true; retRedesenhar();
+          return cascaPostarComSessaoEm(blocoDosRetidos(p), p, cascaMatricula(p.matricula), x.corpo, x.corpo.prova && x.corpo.prova.arquivo ? 60000 : undefined).then(function (r) {
             if (r.ok === true) {
               x.estado = 'enviado'; x.corpo = { acao: x.corpo.acao }; x.erro = r.recado || '';
               var R = E.retidos;
@@ -1467,14 +1483,14 @@ function retEnviar() {
               if (r.semRede) semRede = true;
               x.erro = r.semRede || r.servidorFora ? '' : r.erro || '';
             }
-            return retBanco.gravar('envios', x);
-          });
-        }, function () { semRede = true; });
+            return retBanco.gravar('envios', x).then(function () { RET.indo = ''; });
+          }, function () { semRede = true; RET.indo = ''; });
+        });
       });
     }, Promise.resolve());
   }).then(retLerFila).then(soltar, soltar);
   function soltar() {
-    RET.enviando = null;
+    RET.enviando = null; RET.indo = '';
     if (mexeu) { retRedesenhar(); if (E.tela !== 'retido') buscarRetidos(true); }
     if (RET.repetir) { RET.repetir = false; return retEnviar(); }
   }
@@ -1484,12 +1500,20 @@ function retEnviar() {
 function retPreparar() { return retLerFila().then(function () { if (retMinhas().length) retRedesenhar(); return retEnviar(); }).catch(function () { }); }
 function retApagar(id) {
   var x = RET.envios.filter(function (y) { return y.id === id; })[0];
-  if (!x || (x.estado === 'esperando' && !window.confirm('Apagar esta decisão? Ela não foi enviada: o veículo ' + x.placa + ' continua retido.'))) return;
-  return retBanco.apagar('envios', id).then(retLerFila).then(desenhar);
+  if (!x) return;
+  if (RET.indo === retMarca(x)) return mostrarErro('Já saiu do celular: não dá mais para desfazer.');
+  if (x.estado === 'esperando' && !window.confirm('Apagar esta decisão? Ela não foi enviada: o veículo ' + x.placa + ' continua retido.')) return;
+  return retTirar(x).then(retLerFila).then(desenhar);
+}
+function retConfirmar(id) {
+  var x = RET.envios.filter(function (y) { return y.id === id; })[0];
+  if (!x || !window.confirm('Esta decisão sobre o veículo ' + x.placa + ' é de ' + diaEHora(x.quando) + '. O carro pode ter mudado de situação. Enviar assim mesmo?')) return;
+  x.confirmada = new Date().toISOString();
+  return retBanco.gravar('envios', x).then(retEnviar).then(desenhar);
 }
 function retEsquecer(chave) {
   return retBanco.listar('envios').then(function (l) {
-    return Promise.all((l || []).filter(function (x) { return x.chave === chave; }).map(function (x) { return retBanco.apagar('envios', x.id); }));
+    return Promise.all((l || []).filter(function (x) { return x.chave === chave; }).map(retTirar));
   }).then(retLerFila).catch(function () { });
 }
 function htmlDaDecisao(x) {
@@ -1497,6 +1521,9 @@ function htmlDaDecisao(x) {
   var botaoDe = function (texto) { return '<div><button type="button" class="btn fantasma auto" data-acao="apagarDecisao" data-id="' + esc(x.id) + '">' + texto + '</button></div>'; };
   if (x.estado === 'enviado') return '<div class="aviso info ret-enviada">' + (liberar ? 'Veículo ' + placa + ' liberado.' : 'Registrado: o veículo ' + placa + ' continua retido.') + (x.erro ? ' ' + esc(x.erro) : '') + botaoDe('Ok') + '</div>';
   if (x.estado === 'recusado') return '<div class="aviso erro ret-recusada">' + que + ' do veículo ' + placa + ' não foi aceita: ' + esc(x.erro) + botaoDe('Apagar o aviso') + '</div>';
+  if (RET.indo === retMarca(x)) return '<div class="aviso atencao ret-esperando">Enviando agora a ' + que.toLowerCase() + ' do veículo ' + placa + '. Já saiu do celular: não dá mais para desfazer. Espere a resposta.</div>';
+  if (retVencida(x)) return '<div class="aviso atencao ret-esperando">' + que + ' do veículo ' + placa + ' guardada há mais de 24 horas (' + diaEHora(x.quando) + ') e NÃO enviada. O carro pode ter mudado de situação: ele continua retido até você escolher.' +
+    '<div><button type="button" class="btn auto" data-acao="confirmarDecisao" data-id="' + esc(x.id) + '">Enviar assim mesmo</button></div>' + botaoDe('Apagar') + '</div>';
   return '<div class="aviso atencao ret-esperando">' + que + ' do veículo ' + placa + ' guardada neste celular em ' + diaEHora(x.quando) + ', ainda NÃO enviada. ' +
     'O veículo continua retido. Sobe sozinha com internet e o App aberto.' + (x.erro ? ' ' + esc(x.erro) : '') + botaoDe('Apagar') + '</div>';
 }
@@ -1543,11 +1570,12 @@ function telaRetido() {
   var x = casoRetido();
   if (!x) return telaRetidos();
   var R = retidosDaPessoa(), c = R.caso, travado = E.ocupado ? ' disabled' : '', guardada = retDoCaso(x.id);
-  // Com a decisão guardada, nada mais a fazer até o servidor responder; recusada, a pessoa lê, apaga e decide de novo.
-  if (guardada) return '<div class="conteudo"><p class="etiqueta n-secao app-sem-margem">' + tituloDoRetido(x) + '</p>' + mensagens() + htmlDaDecisao(guardada) + '<button type="button" class="btn secundario" data-acao="verRetidos">Ver os veículos retidos</button></div>';
+  // Enquanto não sai, decidir de novo substitui a guardada; depois que saiu, só esperar a resposta.
+  if (guardada && RET.indo === retMarca(guardada)) return '<div class="conteudo"><p class="etiqueta n-secao app-sem-margem">' + tituloDoRetido(x) + '</p>' + mensagens() + htmlDaDecisao(guardada) + '<button type="button" class="btn secundario" data-acao="verRetidos">Ver os veículos retidos</button></div>';
   return '<div class="conteudo"><p class="etiqueta n-secao app-sem-margem">' + tituloDoRetido(x) + '</p>' + (comSinal() ? '' : '<div class="aviso atencao" id="retidoSemSinal">Sem sinal: pode decidir. Fica guardado neste celular e o veículo CONTINUA RETIDO até subir.</div>') +
     '<div class="cartao app-retido">' + (c.foto ? '<img class="app-retido-foto" id="retidoFoto" src="' + esc(c.foto) + '" alt="Foto do item">' : x.temFoto ? '<p class="app-data" id="retidoSemFoto">' + esc(c.semFoto || 'Buscando a foto…') + '</p>' : '') +
     '<b>' + esc(x.itens) + '</b><p class="app-texto">Checklist veicular' + (x.quem ? ' · ' + esc(x.quem) : '') + (diaEHora(x.retidaEm) ? ' ' + diaEHora(x.retidaEm) : '') + '</p>' + quemManteve(x) + '</div>' +
+    (guardada ? htmlDaDecisao(guardada) + '<p class="app-data">Decidir de novo substitui a decisão guardada.</p>' : '') +
     '<div class="cartao">' + mensagens() + '<label class="app-ciencia"><input type="checkbox" id="retidoCiencia"' + (c.ciencia ? ' checked' : '') + '><span>Declaro que sei do risco de liberar o veículo antes do reparo concluído e assumo a responsabilidade pela liberação.</span></label>' +
     campoDasPendencias(c) + (R.prova ? campoDoConserto(c) : '') +
     '<div class="campo"><label for="retidoMotivo">Por que está liberando ou mantendo?</label><textarea id="retidoMotivo" rows="3" class="app-texto-longo">' + esc(c.motivo) + '</textarea></div>' +
@@ -1590,6 +1618,9 @@ function decidirRetido(liberar) {
   var lista = pendenciasDoCaso(), feitas = lista.filter(function (p) { return c.feitas[p.id]; }), faltam = lista.filter(function (p) { return !c.feitas[p.id]; });
   if (liberar && faltam.length && !window.confirm((faltam.length === 1 ? 'Este item NÃO está marcado e continua aberto: ' : 'Estes ' + faltam.length + ' itens NÃO estão marcados e continuam abertos: ') +
     faltam.map(function (p) { return p.item; }).join('; ') + '. Liberar o veículo assim mesmo?')) return;
+  var anterior = retDoCaso(x.id);
+  if (anterior && RET.indo === retMarca(anterior)) return mostrarErro('A decisão anterior já saiu do celular: espere a resposta.');
+  if (anterior) retTirar(anterior);
   E.ocupado = true; E.erro = ''; desenhar();
   var corpo = { acao: liberar ? 'liberarRetido' : 'manterRetido', idRetencao: x.id, motivo: motivo };
   if (liberar) corpo.ciencia = true;
@@ -2163,6 +2194,7 @@ document.addEventListener('click', function (ev) {
   if (a === 'compartilharPdf') return compartilharDocumento();
   if (a === 'outroCarro') { DOC.busca = ''; desenhar(); var pc = $('placaDoCarro'); if (pc) pc.focus(); return; }
   if (a === 'escolherCarro') return escolherCarro(b.getAttribute('data-placa'));
+  if (a === 'confirmarDecisao') return retConfirmar(b.getAttribute('data-id'));
   if (a === 'apagarDecisao') return retApagar(b.getAttribute('data-id'));
   if (a === 'verCorrecoes') return irPara('correcoes');
   if (a === 'verCorrecao') return corAbrir(b.getAttribute('data-id'));

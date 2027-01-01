@@ -2,7 +2,7 @@
   "aviso": "Notas de atualização do App Compel. A mais nova vai em cima, em português claro, para quem usa o app no campo. Quem publica uma versão acrescenta a nota aqui na mesma entrega; a tela mostra as três primeiras.",
   "versoes": [
     { "titulo": "App 1.40.0 · 01/01/2027", "itens": [
-      "Quem libera veículo retido pode mandar a foto do conserto ou o número da ordem de serviço e marcar o que foi consertado. Sem sinal, a decisão fica guardada no celular e sobe depois; até lá o veículo continua retido. Os campos novos só aparecem quando o sistema ligar a prova." ] },
+      "Quem libera veículo retido pode mandar a foto do conserto ou o número da ordem de serviço e marcar o que foi consertado. Sem sinal, a decisão fica guardada no celular e sobe depois; até lá o veículo continua retido, e passadas 24 horas o App pergunta antes de enviar. Os campos novos só aparecem quando o sistema ligar a prova." ] },
     { "titulo": "App 1.39.0 · 31/12/2026", "itens": [
       "Quem tem item de notificação para corrigir vê a lista no Início, manda a foto da correção e, sem internet, ela sobe depois. Só aparece quando o sistema de Notificações ligar." ] },
     { "titulo": "App 1.38.0 · 31/12/2026", "itens": [
