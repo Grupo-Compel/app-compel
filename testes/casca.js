@@ -4513,6 +4513,27 @@ TESTES.T145_veiculo_retido_pede_prova_na_baixa = async function () {
     afirmar(decisoes[3].razao === 'Aguardando peça' && !decisoes[3].prova, 'manter leva o motivo da lista, sem prova');
   };
 
+  /* A chave ligada com a lista já aberta: a recusa "falta a prova" faz os campos aparecerem, sem apagar o escrito (840). */
+TESTES.T145_veiculo_retido_chave_ligada_depois_da_lista = async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page, ligada = false;
+    var itens = [{ id: 'r1', placa: 'AAA0A00', base: 'Base Exemplo', itens: 'Item inventado', retidaEm: '2026-12-23T11:40:00.000Z', quem: '', rodouRetida: null, temFoto: false }];
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sg-ana', valeAte: new Date(Date.now() + 864e5).toISOString(), perfil: 'INSPETOR' };
+      if (c.acao === 'retidos') return { ok: true, rodouConferido: true, itens: itens, provaNaBaixa: ligada, motivosDeManter: ligada ? ['Aguardando peça'] : [] };
+      if (c.acao === 'liberarRetido') { ligada = true; return { ok: false, recusa: true, faltaAProva: true, erro: 'Falta a prova do conserto (frase inventada).' }; }
+      return { ok: true };
+    };
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Você tem 1', '#janelaRetidos');
+    await p.click('#janelaRetidos [data-acao="verRetidos"]'); await p.click('[data-acao="verRetido"][data-id="r1"]');
+    afirmar(!(await p.$('#retidoOs')), 'com a chave desligada os campos não aparecem');
+    await p.check('#retidoCiencia'); await p.fill('#retidoMotivo', 'Conserto feito na oficina da base.');
+    await p.click('[data-acao="liberarRetido"]'); await esperarTexto(p, 'Falta a prova do conserto');
+    await p.waitForSelector('#retidoOs'); await p.waitForSelector('#retidoRazao option:nth-child(2)', { state: 'attached' });
+    afirmar((await p.inputValue('#retidoMotivo')) === 'Conserto feito na oficina da base.', 'o motivo escrito continua');
+    if (process.env.CAPTURA) await capturar(p, 'chave-ligada-depois');
+  };
+
   /* A lista pedida antes da decisão pode chegar depois dela (sinal fraco): não pode trazer de volta o veículo já liberado. */
 TESTES.T145_veiculo_retido_lista_atrasada_nao_volta_com_o_liberado = async function () {
     var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };

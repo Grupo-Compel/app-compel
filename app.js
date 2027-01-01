@@ -1374,6 +1374,8 @@ function buscarRetidos(forcar) {
     if ((R.versao || 0) !== versao) return;
     R.buscando = false;
     if (E.retidos !== R || retidosDaPessoa() !== R) return;
+    // Na tela do caso não se redesenha, salvo quando a prova foi pedida sem os motivos (chave ligada com a lista já aberta).
+    var faltavamMotivos = R.prova && !(R.motivos || []).length;
     if (r && r.ok === true && Array.isArray(r.itens)) {
       // A janela aparece uma vez por abertura do app (o desenho): só na primeira lista que chega.
       if (R.itens === null && r.itens.length && E.tela !== 'retidos' && E.tela !== 'retido') R.perguntar = true;
@@ -1382,7 +1384,7 @@ function buscarRetidos(forcar) {
       // Chave desligada ou servidor sem a ação: a tela fica como se não existisse. O erro só aparece na lista.
       R.erro = (r && r.erro) || 'Não consegui buscar os veículos retidos.';
     }
-    if (telaLogada() && E.tela !== 'relato' && E.tela !== 'agenda' && E.tela !== 'retido') desenhar();
+    if (telaLogada() && E.tela !== 'relato' && E.tela !== 'agenda' && (E.tela !== 'retido' || (faltavamMotivos && R.motivos.length))) desenhar();
   }, function () { if ((R.versao || 0) === versao) R.buscando = false; });
 }
 function diaEHora(iso) {
