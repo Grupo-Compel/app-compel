@@ -1052,7 +1052,7 @@ var AJUDAS = {
   correcao: 'Tire a foto da correção e toque em "Enviar para conferência". Para mandar mais de uma foto, use "Salvar e acrescentar outra foto" e envie a última pelo botão de conferência. Sem sinal, a foto fica neste celular e sobe quando houver internet, com o App aberto.',
   carro: 'O documento e os laudos do carro que você dirige. O App baixa com internet e eles abrem sem ela; a data mostra quando cada um foi baixado. Trocou de carro, os do anterior saem do celular na próxima vez com internet. Na fiscalização vale o documento impresso que está no carro.',
   retidos: 'Veículos que o checklist reteve e que você pode liberar. Toque em "Ver o caso" para decidir. Precisa de sinal.',
-  retido: 'Liberar pede a declaração marcada e o motivo. Manter retido pede o motivo. Quando aparecerem os campos, liberar pede também a foto do conserto ou o número da ordem de serviço, e manter pede o motivo da lista. As duas escolhas ficam registradas com o seu nome, a data e a hora. Precisa de sinal.',
+  retido: 'Liberar pede a declaração marcada e o motivo. Manter retido pede o motivo. Quando aparecerem os campos, liberar pede também a foto do conserto ou o número da ordem de serviço, e manter pede o motivo da lista. Se aparecer a lista do que o carro tem pendente, marque só o que foi consertado: o resto continua aberto. As duas escolhas ficam registradas com o seu nome, a data e a hora. Precisa de sinal.',
   entrar: 'Entre com o seu CPF e a mesma senha do Portal. Quem já entrou neste celular aparece na lista: toque no seu nome e digite só a senha. Sem sinal, só entra quem já entrou neste celular com sinal antes. A entrada vale até o fim do dia; amanhã o app pede a senha de novo. Se o seu cadastro pedir a matrícula, o campo aparece embaixo da senha depois do primeiro "Entrar": digite só o número, como está no crachá ou no contracheque. Errar gasta uma das tentativas.',
   primeiro: 'Primeira vez no app ou no Portal: digite o CPF e crie a senha. Se o app pedir o seu e-mail, é para ele que vai uma senha nova no dia em que você esquecer a sua. Depois do toque em criar, o app pode perguntar se o e-mail da sua ficha está certo, pedir o código que chegou nele ou a sua data de nascimento. Se o e-mail não estiver certo, informe a data de nascimento, os 4 últimos números da conta do salário e o e-mail novo. Precisa de sinal.',
   trocar: 'Você entrou com uma senha temporária. Crie agora a sua senha, que vale também para o Portal.',
@@ -1361,6 +1361,10 @@ function pedirAosRetidos(corpo, ms) {
   var p = pessoaAtual();
   return cascaPostarComSessaoEm(blocoDosRetidos(p), p, cascaMatricula(p.matricula), corpo, ms);
 }
+function oQueOCasoMostra(R) {
+  var x = R.caso && (R.itens || []).filter(function (i) { return i.id === R.caso.id; })[0];
+  return JSON.stringify([(R.motivos || []).length, (x && x.pendencias) || []]);
+}
 function buscarRetidos(forcar) {
   var p = pessoaAtual();
   if (!p || !p.sessao || !comSinal() || !enderecoDoLogin() || !cascaMatricula(p.matricula) || !blocoDosRetidos(p)) return;
@@ -1374,8 +1378,8 @@ function buscarRetidos(forcar) {
     if ((R.versao || 0) !== versao) return;
     R.buscando = false;
     if (E.retidos !== R || retidosDaPessoa() !== R) return;
-    // Na tela do caso não se redesenha, salvo quando a prova foi pedida sem os motivos (chave ligada com a lista já aberta).
-    var faltavamMotivos = R.prova && !(R.motivos || []).length;
+    // Na tela do caso só se redesenha quando o que ela mostra mudou (chave ligada com a lista já aberta, pendências novas).
+    var antes = oQueOCasoMostra(R);
     if (r && r.ok === true && Array.isArray(r.itens)) {
       // A janela aparece uma vez por abertura do app (o desenho): só na primeira lista que chega.
       if (R.itens === null && r.itens.length && E.tela !== 'retidos' && E.tela !== 'retido') R.perguntar = true;
@@ -1384,7 +1388,7 @@ function buscarRetidos(forcar) {
       // Chave desligada ou servidor sem a ação: a tela fica como se não existisse. O erro só aparece na lista.
       R.erro = (r && r.erro) || 'Não consegui buscar os veículos retidos.';
     }
-    if (telaLogada() && E.tela !== 'relato' && E.tela !== 'agenda' && (E.tela !== 'retido' || (faltavamMotivos && R.motivos.length))) desenhar();
+    if (telaLogada() && E.tela !== 'relato' && E.tela !== 'agenda' && (E.tela !== 'retido' || oQueOCasoMostra(R) !== antes)) desenhar();
   }, function () { if ((R.versao || 0) === versao) R.buscando = false; });
 }
 function diaEHora(iso) {
@@ -1437,7 +1441,7 @@ function casoRetido() {
 }
 function abrirCasoRetido(id) {
   var R = retidosDaPessoa(); if (!R) return;
-  R.caso = { id: id, ciencia: false, motivo: '', foto: '', semFoto: '', prova: '', os: '', razao: '' };
+  R.caso = { id: id, ciencia: false, motivo: '', foto: '', semFoto: '', prova: '', os: '', razao: '', feitas: {} };
   irPara('retido');
   var caso = R.caso, x = casoRetido();
   if (!x || !x.temFoto) return;
@@ -1456,9 +1460,18 @@ function telaRetido() {
     '<div class="cartao app-retido">' + (c.foto ? '<img class="app-retido-foto" id="retidoFoto" src="' + esc(c.foto) + '" alt="Foto do item">' : x.temFoto ? '<p class="app-data" id="retidoSemFoto">' + esc(c.semFoto || 'Buscando a foto…') + '</p>' : '') +
     '<b>' + esc(x.itens) + '</b><p class="app-texto">Checklist veicular' + (x.quem ? ' · ' + esc(x.quem) : '') + (diaEHora(x.retidaEm) ? ' ' + diaEHora(x.retidaEm) : '') + '</p>' + quemManteve(x) + '</div>' +
     '<div class="cartao">' + mensagens() + '<label class="app-ciencia"><input type="checkbox" id="retidoCiencia"' + (c.ciencia ? ' checked' : '') + '><span>Declaro que sei do risco de liberar o veículo antes do reparo concluído e assumo a responsabilidade pela liberação.</span></label>' +
-    (R.prova ? campoDoConserto(c) : '') +
+    campoDasPendencias(c) + (R.prova ? campoDoConserto(c) : '') +
     '<div class="campo"><label for="retidoMotivo">Por que está liberando ou mantendo?</label><textarea id="retidoMotivo" rows="3" class="app-texto-longo">' + esc(c.motivo) + '</textarea></div>' +
     '<button type="button" class="btn" data-acao="liberarRetido"' + travado + '>Liberar veículo</button><button type="button" class="btn secundario" data-acao="manterRetido"' + travado + '>Manter retido</button></div></div>';
+}
+/* Baixa das pendências (840): o servidor só manda a lista com a prova obrigatória ligada. O que não for marcado continua aberto. */
+function pendenciasDoCaso() { var x = casoRetido(); return x && Array.isArray(x.pendencias) ? x.pendencias : []; }
+function campoDasPendencias(c) {
+  var lista = pendenciasDoCaso();
+  if (!lista.length) return '';
+  return '<div class="campo app-pendencias"><label>O que foi consertado? Marque.</label>' + lista.map(function (p) {
+    return '<label class="app-ciencia"><input type="checkbox" data-pendencia="' + esc(p.id) + '"' + (c.feitas[p.id] ? ' checked' : '') + '><span>' + esc(p.item) + '</span></label>';
+  }).join('') + '<p class="app-data">O que não for marcado continua aberto.</p></div>';
 }
 /* Prova na baixa (840): só aparece quando o servidor da Segurança pede (chave ligada lá). */
 var TETO_DA_PROVA = 850 * 1024;
@@ -1486,18 +1499,24 @@ function decidirRetido(liberar) {
   if (R.prova && !liberar && !c.razao) return mostrarErro('Escolha na lista o motivo de manter retido.');
   if (motivo.length < 10) return mostrarErro('Escreva o motivo (pelo menos uma frase).');
   if (!comSinal()) return mostrarErro('Sem sinal: decidir precisa de sinal.');
+  var lista = pendenciasDoCaso(), feitas = lista.filter(function (p) { return c.feitas[p.id]; }), faltam = lista.filter(function (p) { return !c.feitas[p.id]; });
+  if (liberar && faltam.length && !window.confirm((faltam.length === 1 ? 'Este item NÃO está marcado e continua aberto: ' : 'Estes ' + faltam.length + ' itens NÃO estão marcados e continuam abertos: ') +
+    faltam.map(function (p) { return p.item; }).join('; ') + '. Liberar o veículo assim mesmo?')) return;
   E.ocupado = true; E.erro = ''; desenhar();
   var corpo = { acao: liberar ? 'liberarRetido' : 'manterRetido', idRetencao: x.id, motivo: motivo };
   if (liberar) corpo.ciencia = true;
   // A foto vale mais que o número quando há as duas.
   if (R.prova && liberar) corpo.prova = c.prova ? { arquivo: { tipo: 'image/jpeg', base64: c.prova.split(',')[1] } } : { os: c.os.trim() };
   if (R.prova && !liberar) corpo.razao = c.razao;
+  if (liberar && lista.length) corpo.pendenciasConsertadas = feitas.map(function (p) { return p.id; });
   pedirAosRetidos(corpo, corpo.prova && corpo.prova.arquivo ? 60000 : undefined).then(function (r) {
     E.ocupado = false;
     if (retidosDaPessoa() !== R || E.tela !== 'retido' || R.caso !== c) return desenhar();
     if (!r || r.ok !== true) {
       // A chave foi ligada depois da lista: os campos aparecem agora e a lista é buscada de novo para trazer os motivos.
-      if (r && r.faltaAProva) { R.prova = true; buscarRetidos(true); }
+      if (r && r.faltaAProva) R.prova = true;
+      // Recusa com a chave recém-ligada ou com a lista de pendências mudada: busca de novo e a tela do caso se atualiza.
+      if (r && r.recusa) buscarRetidos(true);
       // Sem resposta, não dá para saber se gravou: a lista é buscada de novo ao voltar, e nada fica na fila.
       R.quando = 0;
       return mostrarErro(r && (r.semRede || r.servidorFora) ? 'Sem resposta do sistema. Volte à lista para conferir antes de tentar de novo.' : (r && r.erro) || 'O sistema não registrou.');
@@ -1506,7 +1525,7 @@ function decidirRetido(liberar) {
     if (liberar) R.itens = R.itens.filter(function (i) { return i.id !== x.id; });
     R.caso = null;
     R.quando = 0; // busca de novo: o "mantido por quem" vem do servidor
-    irPara('retidos', liberar ? 'Veículo ' + x.placa + ' liberado.' : 'Registrado: o veículo ' + x.placa + ' continua retido.');
+    irPara('retidos', liberar ? 'Veículo ' + x.placa + ' liberado.' + (r.recado ? ' ' + r.recado : '') : 'Registrado: o veículo ' + x.placa + ' continua retido.');
   });
 }
 
@@ -2086,6 +2105,8 @@ document.addEventListener('click', function (ev) {
   if (a === 'esquecer') return esquecerNesteCelular();
 });
 document.addEventListener('input', function (ev) {
+  var pendencia = ev.target.getAttribute && ev.target.getAttribute('data-pendencia');
+  if (pendencia && retidosDaPessoa() && retidosDaPessoa().caso) { retidosDaPessoa().caso.feitas[pendencia] = ev.target.checked; return; }
   var campoDoRetido = { retidoMotivo: 'motivo', retidoCiencia: 'ciencia', retidoOs: 'os', retidoRazao: 'razao' }[ev.target.id];
   if (campoDoRetido && retidosDaPessoa() && retidosDaPessoa().caso) {
     retidosDaPessoa().caso[campoDoRetido] = campoDoRetido === 'ciencia' ? ev.target.checked : ev.target.value;

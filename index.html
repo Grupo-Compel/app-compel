@@ -75,6 +75,9 @@
   .app-ciencia { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 12px; line-height: 1.45; }
   .app-ciencia input { width: 22px; height: 22px; flex: none; margin: 0; }
   #retidoOs { margin-top: 10px; }
+  /* Dentro de .campo, rótulo e caixa herdam o estilo de campo de texto: aqui voltam a ser caixa ao lado do nome. */
+  .campo.app-pendencias label.app-ciencia { display: flex; font: inherit; color: inherit; margin: 0 0 10px; }
+  .campo.app-pendencias .app-ciencia input { width: 22px; min-height: 22px; height: 22px; padding: 0; margin: 0; box-shadow: none; }
   /* O :hover geral do .btn pintava este de vermelho com letra cinza, e no celular o toque deixa o hover preso. */
   [data-acao="fotoDaProva"]:hover:not(:disabled) { background: transparent; }
   .app-atalho-barra { display: block; width: 100%; height: 4px; border-radius: 2px; background: #E6E7EA; overflow: hidden; margin-top: 2px; }

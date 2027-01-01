@@ -4536,6 +4536,37 @@ TESTES.T145_veiculo_retido_chave_ligada_depois_da_lista = async function () {
     if (process.env.CAPTURA) await capturar(p, 'chave-ligada-depois');
   };
 
+  /* Baixa das pendências (840): marca o que foi consertado; o que sobra avisa antes; sem lista, o campo nem vai. */
+TESTES.T145_veiculo_retido_baixa_das_pendencias = async function () {
+    var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
+    var S = novoServidor(), x = loginComAna({ modulos: [SEG] }), a = await abrir(x.L, { servidor: S }), p = a.page, decisoes = [], perguntas = [], aceita = false;
+    var base = { base: 'Base Exemplo', itens: 'Item inventado', retidaEm: '2026-12-23T11:40:00.000Z', quem: '', rodouRetida: null, temFoto: false };
+    var itens = [Object.assign({ id: 'r1', placa: 'AAA0A00', pendencias: [{ id: 'p1', item: 'Farol inventado' }, { id: 'p2', item: 'Extintor inventado' }] }, base), Object.assign({ id: 'r2', placa: 'AAA0A01' }, base)];
+    S.responder = function (c) {
+      if (c.acao === 'sessaoDoNucleo') return { ok: true, sessao: 'sg-ana', valeAte: new Date(Date.now() + 864e5).toISOString(), perfil: 'INSPETOR' };
+      if (c.acao === 'retidos') return { ok: true, rodouConferido: true, itens: itens, provaNaBaixa: true, motivosDeManter: ['Outro'] };
+      if (c.acao === 'liberarRetido') { decisoes.push(c); itens = itens.filter(function (i) { return i.id !== c.idRetencao; }); return { ok: true, recado: decisoes.length === 1 ? 'Recado inventado.' : '' }; }
+      return { ok: true };
+    };
+    p.on('dialog', function (d) { perguntas.push(d.message()); return aceita ? d.accept() : d.dismiss(); });
+    await entrarCpf(p, formatado(x.cpf), 'senha-da-ana'); await esperarTexto(p, 'Você tem 2', '#janelaRetidos');
+    await p.click('#janelaRetidos [data-acao="verRetidos"]'); await p.click('[data-acao="verRetido"][data-id="r1"]');
+    await p.check('#retidoCiencia'); await p.fill('#retidoOs', 'OM-123'); await p.fill('#retidoMotivo', 'Conserto feito na oficina da base.');
+    await p.check('[data-pendencia="p1"]');
+    afirmar(await p.evaluate(function () { var l = document.querySelector('.app-pendencias .app-ciencia'), i = l.querySelector('input').getBoundingClientRect(), t = l.querySelector('span').getBoundingClientRect(); return t.left >= i.right && t.top < i.bottom; }), 'a caixa fica ao lado do nome do item');
+    if (process.env.CAPTURA) await capturar(p, 'pendencias');
+    await p.click('[data-acao="liberarRetido"]');
+    afirmar(perguntas.length === 1 && /Extintor inventado/.test(perguntas[0]) && !/Farol/.test(perguntas[0]), 'avisa só o que ficou sem marcar: ' + perguntas);
+    afirmar(decisoes.length === 0 && await p.isChecked('[data-pendencia="p1"]'), 'quem desiste não envia nada e não perde a marca');
+    aceita = true; await p.click('[data-acao="liberarRetido"]'); await esperarTexto(p, 'liberado. Recado inventado.');
+    afirmar(JSON.stringify(decisoes[0].pendenciasConsertadas) === '["p1"]', 'vão só os marcados: ' + JSON.stringify(decisoes[0]));
+    await p.click('[data-acao="verRetido"][data-id="r2"]');
+    afirmar(!(await p.$('.app-pendencias')), 'sem lista do servidor a tela fica como era');
+    await p.check('#retidoCiencia'); await p.fill('#retidoOs', 'OM-124'); await p.fill('#retidoMotivo', 'Conserto feito na oficina da base.');
+    await p.click('[data-acao="liberarRetido"]'); await esperarTexto(p, 'AAA0A01 liberado.');
+    afirmar(!('pendenciasConsertadas' in decisoes[1]) && perguntas.length === 2, 'sem lista, o campo não vai e não há pergunta');
+  };
+
   /* A lista pedida antes da decisão pode chegar depois dela (sinal fraco): não pode trazer de volta o veículo já liberado. */
 TESTES.T145_veiculo_retido_lista_atrasada_nao_volta_com_o_liberado = async function () {
     var SEG = { modulo: 'SEGURANCA', nome: 'Segurança', url: SERVIDOR_EXEMPLO, perfil: 'INSPETOR', liberado: true };
