@@ -4491,6 +4491,20 @@ TESTES.T145_veiculo_retido_pede_prova_na_baixa = async function () {
     await (await escolha).setFiles({ name: 'conserto.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') });
     await p.waitForSelector('#retidoProvaVai');
     if (process.env.CAPTURA) await capturar(p, 'prova-foto');
+    /* Sem sinal: a foto não vai para fila nenhuma; fica na tela, os botões travam e ela sobe quando a pessoa decidir com sinal. */
+    await a.ctx.setOffline(true); await esperarTexto(p, 'Sem sinal: decidir precisa de sinal.');
+    afirmar(await p.isVisible('#retidoProvaVai') && (await p.isDisabled('[data-acao="liberarRetido"]')) && (await p.isDisabled('[data-acao="manterRetido"]')), 'sem sinal a foto continua e os botões travam');
+    await a.ctx.setOffline(false); await p.waitForSelector('[data-acao="liberarRetido"]:not([disabled])');
+    afirmar(decisoes.length === 2 && await p.isVisible('#retidoProvaVai'), 'o sinal voltou: nada saiu sozinho e a foto continua');
+    /* Celular pequeno (375x667) e com o teclado aberto (metade da altura): rolando, os dois botões ficam à vista, sem a barra por cima. */
+    for (var alto of [667, 360]) {
+      await p.setViewportSize({ width: 375, height: alto }); if (alto === 360) await p.focus('#retidoMotivo');
+      await p.evaluate(function () { window.scrollTo(0, document.documentElement.scrollHeight); });
+      for (var qual of ['liberarRetido', 'manterRetido']) {
+        afirmar(await p.evaluate(function (q) { var el = document.querySelector('[data-acao="' + q + '"]'), r = el.getBoundingClientRect(); return [r.top + 2, r.top + r.height / 2, r.bottom - 2].every(function (y) { return document.elementFromPoint(r.left + r.width / 2, y) === el; }); }, qual), qual + ' coberto ou fora da tela em 375x' + alto);
+      }
+      if (process.env.CAPTURA) await p.screenshot({ path: process.env.CAPTURA + 'botoes_375x' + alto + '.png' });
+    }
     await p.click('[data-acao="liberarRetido"]'); await esperarTexto(p, 'liberado.');
     afirmar(decisoes[2].prova.arquivo.tipo === 'image/jpeg' && decisoes[2].prova.arquivo.base64.indexOf('data:') < 0, 'a foto vai em jpeg, sem o prefixo');
     await p.click('[data-acao="verRetido"][data-id="r3"]');
